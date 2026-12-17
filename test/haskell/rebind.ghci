@@ -1,0 +1,24 @@
+:set -XOverloadedStrings
+import qualified Timeline as T
+import Checks (report)
+import Sound.Tidal.Context
+tl@(T.Timeline st b) <- T.fresh
+let t1 = T.install tl 1
+let d1 = streamReplace st 1 . (|< orbit 0)
+report "new session" b st []
+t1 "<bd!8 bd*2!4 [bd sd]!8>"
+report "literal" b st [1]
+t1 missingTimelinePattern
+report "compile rejection" b st [1]
+let d1 = streamReplace st 1 . slow 2
+let s x = slow 2 (Sound.Tidal.Context.s x)
+let slow = fast
+d1 $ s "<bd!8 bd*2!4 [bd sd]!8>"
+report "shadowed d1" b st []
+t1 "<bd!8 bd*2!4 [bd sd]!8>"
+report "trusted t1" b st [1]
+let t1 _ = streamReplace st 1 (s "xx")
+t1 "<bd!8 bd*2!4 [bd sd]!8>"
+report "shadowed t1" b st []
+putStrLn "DONE rebind"
+:quit

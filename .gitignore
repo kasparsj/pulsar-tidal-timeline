@@ -1,0 +1,13 @@
+/.omx/
+/.omx-state-locks/
+/.omx-state-locks.identity.json
+/.omc/
+/phase*-evidence/
+/r1-evidence/
+node_modules/
+.DS_Store
+*.o
+*.hi
+*.log
+*.tgz
+.env*

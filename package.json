@@ -1,0 +1,33 @@
+{
+  "name": "tidal-timeline",
+  "version": "0.2.0-rc.1",
+  "files": [
+    "README.md", "CHANGELOG.md",
+    "lib/boot.js", "lib/clock-link.js", "lib/geometry.js", "lib/launch.js",
+    "lib/main.js", "lib/session.js", "lib/setup.js", "lib/timeline-bridge.js",
+    "lib/timeline-feed.js", "lib/view.js",
+    "haskell/Timeline.hs", "haskell/TimelineLaunch.hs", "haskell/TimelinePublisher.hs",
+    "menus/tidal-timeline.json", "styles/tidal-timeline.less",
+    "docs/installation.md", "docs/boot-integration.md", "docs/troubleshooting.md",
+    "docs/musical-boot.md", "docs/combined-dark.png", "docs/combined-light.png"
+  ],
+  "private": true,
+  "description": "Pattern time for an explicitly selected Tidal interpreter",
+  "main": "./lib/main",
+  "configSchema": {
+    "profile": {"type":"string","enum":["Silent","SuperDirt"],"default":"Silent","order":1,
+      "description":"Run Setup Boot after changes, then Select Boot for a fresh window. SuperDirt sends local OSC."},
+    "destination": {"type":"string","default":"127.0.0.1","order":2,
+      "description":"SuperDirt: IPv4 loopback only (127.0.0.1)."},
+    "port": {"type":"integer","default":57120,"order":3,"description":"Local SuperDirt UDP port (1024–65535)."},
+    "beatsPerCycle": {"type":"integer","default":4,"order":4,"description":"1–64 beats per cycle."},
+    "latency": {"type":"number","default":0.2,"order":5,"description":"SuperDirt target latency in seconds (0–2)."}
+  },
+  "engines": {"atom": ">=1.60.0"},
+  "consumedServices": {
+    "pulsar-tidal-clock": {"versions": {"^1.0.0": "consumeClock"}}
+  },
+  "providedServices": {
+    "tidal-timeline": {"versions": {"1.0.0": "provideTimeline"}}
+  }
+}

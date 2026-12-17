@@ -1,0 +1,35 @@
+const test = require('node:test')
+const assert = require('node:assert/strict')
+const {layout,current,anchor,page,lengthInCycles} = require('../lib/geometry')
+const {frames} = require('./frames')
+const {transport,tracks} = frames()
+
+test('absolute rows do not restart at a display boundary',()=>{
+  const parts = [tracks.tracks[0].sections,[['cp!4',4],['hh!4',4]],[['arpy!8',8],['sn!8',8]]]
+  const rows = parts.map(p=>layout(p,0,20))
+  assert.deepEqual(rows.map(r=>current(r.blocks,9.5).end-9.5),[2.5,2.5,6.5])
+  assert.deepEqual(rows.map(r=>20%r.period),[0,4,4])
+  assert.deepEqual(parts.map(p=>current(layout(p,20,20).blocks,20).label),['bd!8','hh!4','arpy!8'])
+  assert.equal(current(rows[0].blocks,-.5),undefined)
+  assert.equal(current(rows[0].blocks,8).label,'bd*2!4')
+  assert.equal(current(rows[0].blocks,12).label,'[bd sd]!8')
+  assert.equal(current(rows[0].blocks,20),undefined)
+})
+test('fractional pages clip both edges without shortening the countdown',()=>{
+  assert.equal(page(33,1.1),33)
+  assert.equal(page(32.999999,1.1),31.9)
+  assert.equal(page(-.4,20),0)
+  const {blocks} = layout([['~',1],['~',1]],.5,2)
+  assert.deepEqual(blocks.map(b=>b.width),[.25,.5,.25])
+  assert.equal(current(blocks,2.4).end,3)
+})
+test('anchor charges sample age once and replaces tempo and phase',()=>{
+  assert.equal(anchor(transport,10500,100)(600),13.75)
+  assert.equal(anchor({...transport,bpm:300,cycle:0},10000,600)(1600),1.25)
+})
+test('minutes convert only with transport; invalid or unbounded spans fail',()=>{
+  for (const text of ['1.5','01:30']) assert.equal(lengthInCycles(text,'Minutes',transport),45)
+  assert.equal(lengthInCycles('1.5','Cycles',null),1.5)
+  for (const text of ['0','-2','3:60','1:2','NaN','10e3','200','']) assert.throws(()=>lengthInCycles(text,'Minutes',transport))
+  assert.throws(()=>lengthInCycles('1','Minutes',null))
+})
