@@ -18,13 +18,24 @@ test('private setup, normal and damaged boot, explicit selection and safe remova
   let child
   global.atom = {getConfigDirPath:()=>home,config:{
     get:k=>cfg.get(k),set:(k,v)=>cfg.set(k,v),unset:k=>cfg.delete(k)
-  },packages:{getActivePackage:()=>({mainModule:{repl:{ghci:{process:child}}}})}}
+  },packages:{getActivePackage:()=>({mainModule:{repl:{ghci:{process:child}}}}),
+    getLoadedPackage:()=>({metadata:{version:'4.3.0'}})}}
   const setup = new Setup()
   try {
     const dir = await setup.prepare()
     console.log('verified',verify(dir).ids)
     assert.equal(await setup.prepare(),dir)
     assert.equal(cfg.get('tidalcycles.bootTidalPath'),'prior')
+    for (const interpreter of ['stack','nix','listener','unknown']) {
+      cfg.set('tidalcycles.interpreter',interpreter)
+      assert.throws(()=>setup.select(),/default tidalcycles interpreter/)
+      assert.equal(cfg.get('tidalcycles.bootTidalPath'),'prior')
+      assert.ok(!fs.existsSync(setup.record))
+    }
+    cfg.delete('tidalcycles.interpreter')
+    setup.select()
+    assert.equal(cfg.has('tidalcycles.interpreter'),false)
+    cfg.set('tidalcycles.interpreter','default')
     setup.select()
     const exe = cfg.get('tidalcycles.ghciPath')
     const boot = fs.readFileSync(cfg.get('tidalcycles.bootTidalPath'),'utf8')

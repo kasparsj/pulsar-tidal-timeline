@@ -24,7 +24,8 @@ spec('Local archives '+mode,async workspace=>{
   const editorPkg = atom.packages.loadPackage(packages+'tidalcycles')
   assert.equal(editorPkg.metadata.version,'4.3.0')
   for(const [key,value] of Object.entries({
-    interpreter:'default',ghciWorkingDirectory:home,'superDirt.autostart':false,
+    ...(mode==='previous'?{interpreter:'default'}:{}),
+    ghciWorkingDirectory:home,'superDirt.autostart':false,
     'oscEval.enable':false,'eventHighlighting.enable':false
   })) atom.config.set('tidalcycles.'+key,value)
   const prior = [home+'/original-ghci',home+'/original.hs']
