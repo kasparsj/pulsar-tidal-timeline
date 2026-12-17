@@ -23,7 +23,7 @@ for name, root in [('tidal-timeline', Path.cwd()),
     for file in files:
         path = root / file
         if path.resolve() != path or not re.fullmatch(
-                r'package\.json|README\.md|CHANGELOG\.md|clock\.tidal|lib/[\w-]+\.js|'
+                r'package\.json|LICENSE|NOTICE\.md|README\.md|CHANGELOG\.md|clock\.tidal|lib/[\w-]+\.js|'
                 r'menus/[\w-]+\.json|styles/[\w-]+\.less|haskell/\w+\.hs|docs/[\w-]+\.(md|png|hs)', file):
             raise ValueError(file)
         data = path.read_bytes()

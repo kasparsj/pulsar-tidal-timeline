@@ -1,7 +1,10 @@
 {
   "name": "tidal-timeline",
   "version": "0.2.0-rc.1",
+  "license": "GPL-3.0-only",
+  "repository": "https://github.com/kasparsj/pulsar-tidal-timeline.git",
   "files": [
+    "LICENSE", "NOTICE.md",
     "README.md", "CHANGELOG.md",
     "lib/boot.js", "lib/clock-link.js", "lib/geometry.js", "lib/launch.js",
     "lib/main.js", "lib/session.js", "lib/setup.js", "lib/timeline-bridge.js",

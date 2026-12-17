@@ -2,11 +2,11 @@
 
 Qualified here: Darwin arm64, Pulsar 1.133.1, tidalcycles 4.3.0 default interpreter, ghcup GHCi 9.6.7 with object code. Setup expects the ghcup layout, `ghci` on PATH and an absolute `GHC_ENVIRONMENT` or the standard arm64 9.6.7 default environment. The loaded package IDs must be `tdl-1.10.1-77a62669` and `tdl-cr-1.10.1-51f917de`. The host's `ghc-pkg` alone reports an unsuitable version.
 
-Use a **disposable** home, package tree and config. Do not point the procedure at an existing editor session or your everyday boot. From the directory containing the two local archives and SHA256SUMS, in Bash:
+Use a **disposable** home, package tree and config. Do not point the procedure at an existing editor session or your everyday boot. Download the Timeline `.tgz` and `SHA256SUMS` from the [Timeline release](https://github.com/kasparsj/pulsar-tidal-timeline/releases/tag/v0.2.0-rc.1). For optional Clock integration, save the [Clock release](https://github.com/kasparsj/pulsar-tidal-clock/releases/tag/v0.2.0-rc.1) archive and its own `SHA256SUMS` in a separate `clock/` subdirectory. From the Timeline download directory, in Bash:
 
 ```bash
 set -eu
-shasum -a 256 -c SHA256SUMS
+grep '  tidal-timeline-0\.2\.0-rc\.1\.tgz$' SHA256SUMS | shasum -a 256 -c -
 profile=$(mktemp -d "${TMPDIR%/}/tidal.XXXXXXXX")
 packages="$profile/.pulsar/packages"
 mkdir -p "$packages"
@@ -16,7 +16,8 @@ unpack() {
   tar -xzf "$1-0.2.0-rc.1.tgz" --strip-components 1 -C "$packages/$1"
 }
 unpack tidal-timeline
-# Optional: unpack pulsar-tidal-clock
+# Optional:
+# (cd clock && shasum -a 256 -c SHA256SUMS && unpack pulsar-tidal-clock)
 export GHC_ENVIRONMENT="${GHC_ENVIRONMENT:-$HOME/.ghc/aarch64-darwin-9.6.7/environments/default}"
 isolated() {
   HOME="$profile" TMPDIR="$profile/" ATOM_HOME="$profile/.pulsar" PULSAR_HOME="$profile/.pulsar" \
