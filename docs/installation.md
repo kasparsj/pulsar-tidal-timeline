@@ -1,12 +1,12 @@
 # Isolated installation
 
-Qualified here: Darwin arm64, Pulsar 1.133.1, tidalcycles 4.3.0 default interpreter, ghcup GHCi 9.6.7 with object code. Setup expects the ghcup layout, `ghci` on PATH and an absolute `GHC_ENVIRONMENT` or the standard arm64 9.6.7 default environment. The loaded package IDs must be `tdl-1.10.1-77a62669` and `tdl-cr-1.10.1-51f917de`. The host's `ghc-pkg` alone reports an unsuitable version.
+Supported local target: Darwin arm64, Pulsar 1.133.1, tidalcycles 4.3.0 default interpreter, GHCi 9.6.7 (direct or through a verified immediate supervisor) and the verified Tidal and tidal-core 1.10.1 package IDs `tdl-1.10.1-77a62669` and `tdl-cr-1.10.1-51f917de`. The interpreter must expose a normal GHC2021 + OverloadedStrings context with the full Prelude in scope. Use the existing GHC environment. The host's `ghc-pkg` alone may report another version.
 
-Use a **disposable** home, package tree and config. Do not point the procedure at an existing editor session or your everyday boot. Download the Timeline `.tgz` and `SHA256SUMS` from the [Timeline release](https://github.com/kasparsj/pulsar-tidal-timeline/releases/tag/v0.2.0-rc.1). For optional Clock integration, save the [Clock release](https://github.com/kasparsj/pulsar-tidal-clock/releases/tag/v0.2.0-rc.1) archive and its own `SHA256SUMS` in a separate `clock/` subdirectory. From the Timeline download directory, in Bash:
+Use a **disposable** home, package tree and config. Do not boot your everyday routing during testing. From the directory containing local archives and SHA256SUMS, in Bash:
 
 ```bash
 set -eu
-grep '  tidal-timeline-0\.2\.0-rc\.1\.tgz$' SHA256SUMS | shasum -a 256 -c -
+shasum -a 256 -c SHA256SUMS
 profile=$(mktemp -d "${TMPDIR%/}/tidal.XXXXXXXX")
 packages="$profile/.pulsar/packages"
 mkdir -p "$packages"
@@ -16,8 +16,7 @@ unpack() {
   tar -xzf "$1-0.2.0-rc.1.tgz" --strip-components 1 -C "$packages/$1"
 }
 unpack tidal-timeline
-# Optional:
-# (cd clock && shasum -a 256 -c SHA256SUMS && unpack pulsar-tidal-clock)
+# Optional: unpack pulsar-tidal-clock
 export GHC_ENVIRONMENT="${GHC_ENVIRONMENT:-$HOME/.ghc/aarch64-darwin-9.6.7/environments/default}"
 isolated() {
   HOME="$profile" TMPDIR="$profile/" ATOM_HOME="$profile/.pulsar" PULSAR_HOME="$profile/.pulsar" \
@@ -27,9 +26,20 @@ isolated() {
 isolated
 ```
 
-1. Confirm the disposable config directory, default interpreter and copied tidalcycles 4.3.0. Disable SuperDirt autostart, OSC evaluation and event highlighting. Do not boot yet.
-2. In package settings confirm **Silent** (default), then in **Packages → Tidal Timeline**, choose **Setup Boot**. Setup probes a separate compiler, verifies the actual loaded packages and object modules, then creates a private versioned build under the profile's `tidal-timeline/`. A repeat reuses an intact matching build. Setup alone changes no editor paths. See [musical boot](musical-boot.md) for the separate local OSC profile.
-3. Choose **Select Boot** once. This records the previous `tidalcycles.ghciPath` and `tidalcycles.bootTidalPath` and sets both to the verified pair. It does not modify a prior boot file. Use a fresh window because tidalcycles caches its GHCi path at activation.
-4. In a `.tidal` editor choose **Tidalcycles: Boot** once. Show Timeline and try the [example](../README.md). The launcher and boot must stay together. Use **Diagnostics** to check the build, interpreter and publication ages.
+1. Check that the copied tidalcycles 4.3.0 uses its default interpreter. In disposable settings only, use the direct GHCi 9.6.7 and an ordinary silent boot script you have reviewed. Disable SuperDirt autostart, OSC evaluation, event highlighting, control listening, external Link and separate OSC senders. Use no target addresses. A minimal independent test boot is:
 
-Use `isolated` again in the same shell after quitting to keep the same profile. For upgrade, Stop Clock, quit the test interpreter, **Restore Boot**, then **Remove Setup** before quitting that editor. Move old package directories outside `packages`, unpack replacements into empty directories and repeat setup and selection. For rollback repeat with saved copies. Keep the original paths and profile until restoration is verified. Do not run setup and removal in parallel. For reversal, see [removal](troubleshooting.md#removal).
+   ```haskell
+   :set -package tidal-core
+   :set -XOverloadedStrings
+   import Sound.Tidal.Context
+   tidal <- startStream (defaultConfig {cCtrlListen=False,cEnableLink=False,cVerbose=False}) []
+   let d1 = streamReplace tidal 1 . (|< orbit 0)
+   let hush = streamHush tidal
+   :set prompt "tidal> "
+   ```
+
+2. Boot once in a `.tidal` editor. Choose **Packages → Tidal Timeline → Enable Auto-Start**, **Toggle Timeline**, then **Diagnostics**. Try the [example](../README.md) once attachment connects.
+3. **Disable Auto-Start** stops detection of future sessions and keeps the current publisher running. Evaluate `timelineStop` to stop that publisher and `timelineRestart` to start it again. These commands do not change playback.
+4. Quit the disposable interpreter, then use `isolated` again from the same shell to retain the setting. Run with the saved enabled setting to attach to the next valid session.
+
+Timeline does not change the configured interpreter, user's boot or scripts. A supervised GHCi can attach when it is the actual immediate child of the configured supervisor, which is itself the renderer's current child. Timeline proves this through a nonce-correlated GHCi process-ID response and exact process checks. Existing older installed files and any old settings remain untouched. If an earlier package selected managed paths, check the normal interpreter and boot in the disposable profile before using this version. Save that profile for restoration. For removal, see [recovery](troubleshooting.md#removal). No live clearance.

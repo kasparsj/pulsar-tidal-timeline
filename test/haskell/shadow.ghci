@@ -1,0 +1,54 @@
+import qualified Prelude as ProofPrelude
+import qualified Sound.Tidal.Context as ProofTidal
+import qualified Control.Concurrent as ProofThread
+import qualified Data.Map.Strict as ProofMap
+import qualified System.Directory as ProofDirectory
+import qualified Data.List as ProofList
+:{
+proofCheck label ok = if ok
+  then ProofPrelude.putStrLn ("PASS " ProofPrelude.++ label)
+  else ProofPrelude.fail ("FAIL " ProofPrelude.++ label)
+
+proofAwait label predicate = do
+  let loop 0 = proofCheck label ProofPrelude.False
+      loop n = do
+        ok <- predicate
+        if ok then proofCheck label ProofPrelude.True else ProofThread.threadDelay 10000 ProofPrelude.>> loop (n ProofPrelude.- 1)
+  loop (200 :: ProofPrelude.Int)
+
+proofRows label expected = do
+  session <- tidalStreamWitnessV1 tidal
+  let file = session ProofPrelude.++ "/tracks.json"
+  proofAwait label (do
+    exists <- ProofDirectory.doesFileExist file
+    if exists then do
+      text <- ProofPrelude.readFile file
+      ProofPrelude.return (proofContains expected text)
+    else ProofPrelude.return ProofPrelude.False)
+  where
+    proofContains needle text = ProofPrelude.any (ProofList.isPrefixOf needle) (ProofList.tails text)
+:}
+proofCheck "prior unwords preserved" ((unwords ["a","b"]) ProofPrelude.== "sd")
+proofCheck "prior or preserved" ((ProofPrelude.False || ProofPrelude.False) ProofPrelude.== ProofPrelude.True)
+proofCheck "prior equality preserved" ((1 == (2 :: ProofPrelude.Int)) ProofPrelude.== ProofPrelude.True)
+proofSession <- tidalStreamWitnessV1 tidal
+proofCheck "publisher witness bound" (ProofList.isPrefixOf "p-" proofSession)
+proofWrong <- tidalStreamWitnessV1 tidal {ProofTidal.sConfig = (ProofTidal.sConfig tidal) {ProofTidal.cCtrlListen=True}}
+proofCheck "different stream record rejected" (proofWrong ProofPrelude.== "-")
+t1 "<[bd cp]!2>"
+proofRows "certified nested label" "\"tracks\":[{\"id\":1,\"sections\":[[\"[bd cp]!2\",2]]}]"
+proofValues <- ProofThread.readMVar (ProofTidal.sPMapMV tidal) ProofPrelude.>>= \m -> ProofPrelude.return (ProofPrelude.map (ProofMap.lookup "s" ProofPrelude.. ProofTidal.value) (ProofTidal.queryArc (ProofTidal.psPattern (m ProofMap.! "1")) (ProofTidal.Arc 0 1)))
+proofCheck "stock events match nested label" (proofValues ProofPrelude.== [ProofPrelude.Just (ProofTidal.VS "bd"),ProofPrelude.Just (ProofTidal.VS "cp")])
+t2 "<hh!2>"
+proofRows "trusted rows inherited" "\"tracks\":[{\"id\":1,\"sections\":[[\"[bd cp]!2\",2]]},{\"id\":2,\"sections\":[[\"hh!2\",2]]}]"
+ProofTidal.streamReplace tidal 1 (ProofTidal.s "arpy")
+proofRows "ordinary replacement clears rows" "\"tracks\":[]"
+t3 "<sn!4>"
+proofRows "unknown previous rows not inherited" "\"tracks\":[{\"id\":3,\"sections\":[[\"sn!4\",4]]}]"
+ProofTidal.streamAll tidal (ProofTidal.fast 2)
+proofRows "unknown global transform clears rows" "\"tracks\":[]"
+timelineStop
+proofRetired <- tidalStreamWitnessV1 tidal
+proofCheck "retired witness" (proofRetired ProofPrelude.== "-")
+ProofPrelude.putStrLn "DONE shadow"
+:quit

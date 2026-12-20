@@ -1,6 +1,3 @@
-{-# LANGUAGE OverloadedStrings, GADTs #-}
-module Checks where
-import Timeline
 import Sound.Tidal.Context hiding (sig,scan)
 import Sound.Tidal.ID (ID(..))
 
@@ -15,6 +12,9 @@ import qualified Data.Map.Lazy as L
 import System.Mem (performGC)
 import System.Mem.Weak (deRefWeak,mkWeakPtr)
 import Data.List (isInfixOf)
+import qualified System.Timeout as Timeout
+
+:{
 detached st = do
   mv <- newMVar M.empty
   return st {sPMapMV=mv}
@@ -25,7 +25,7 @@ a1 = "<bd!8 bd*2!4 [bd sd]!8>"
 a2 = "<cp!4 hh!4>"
 a3 = "<arpy!8 sn!8>"
 a4 = "<rim!4 clap!4>"
-score :: String -> Score
+score :: String -> TLInternalScore
 score = fromString
 ordinary st i txt = streamReplace st (ID (show (i::Int))) (s (fromString txt) |< orbit (fromIntegral (i-1)))
 -- Controlled oracles only.
@@ -39,30 +39,30 @@ attempt :: IO a -> IO (Either E.SomeException a)
 attempt = E.try
 waitFor b st keys = go (120::Int) where
   go i = do
-    r <- sample (Timeline st b)
+    r <- tlInternalSample (TLInternalTimeline st b)
     if map fst r==keys || i==0 then return r else threadDelay 5000 >> go (i-1)
 report label b st keys = do
   r <- waitFor b st keys
   print (label::String,r)
   check label (map fst r==keys)
 matrix = do
-  Timeline x b <- fresh
+  TLInternalTimeline x b <- tlInternalInitialize tidal
   y <- detached x
   let put i txt = do
-        install (Timeline x b) i (deltaContext 3 2 (score txt))
+        tlInternalInstall (TLInternalTimeline x b) i (deltaContext 3 2 (score txt))
         streamReplace y (ID (show i)) (s (deltaContext 3 2 (fromString txt)) |< orbit (fromIntegral (i-1)))
       see label keys = report label b x keys >> equal (label++" oracle") x y
       both f=f x >> f y
       all3=put 1 a1 >> put 2 a2 >> put 3 a3
       lose label=do
-        sample (Timeline x b) >>= check (label++" immediate") . null
+        tlInternalSample (TLInternalTimeline x b) >>= check (label++" immediate") . null
         threadDelay 95000
         see label []
   all3
   see "three" [1,2,3]
-  sample (Timeline x b) >>= check "periods" . (==[[8,4,8],[4,4],[8,8]]) . map (map snd . snd)
+  tlInternalSample (TLInternalTimeline x b) >>= check "periods" . (==[[8,4,8],[4,4],[8,8]]) . map (map snd . snd)
   readMap x >>= print . M.map (\v->(length (sig (psPattern v)),head (sig (psPattern v))))
-  mapM_ (\txt -> attempt (install (Timeline x b) 1 (score txt)) >>= check "rejected" . either (const True) (const False)) ["<bad?","<bad","<bd!999>"]
+  mapM_ (\txt -> attempt (tlInternalInstall (TLInternalTimeline x b) 1 (score txt)) >>= check "rejected" . either (const True) (const False)) ["<bad?","<bad","<bd!999>"]
   bad<-attempt (streamReplace x 1 ((s "xx") {query= \_ -> error "invalid at zero"}))
   check "failed ordinary" (either (const True) (const False) bad)
   see "failures retained" [1,2,3]
@@ -97,18 +97,29 @@ matrix = do
   lose "hush"
   put 1 a1 >> see "after hush" [1]
   streamAll x (slow 2)
-  sample (Timeline x b) >>= check "global unknown" . null
-  install (Timeline x b) 2 (score a2)
+  tlInternalSample (TLInternalTimeline x b) >>= check "global unknown" . null
+  tlInternalInstall (TLInternalTimeline x b) 2 (score a2)
   threadDelay 120000
-  sample (Timeline x b) >>= check "no rearm with transform" . null
+  tlInternalSample (TLInternalTimeline x b) >>= check "no rearm with transform" . null
   putStrLn "DONE matrix"
+attachBusy = do
+  let global = sGlobalFMV tidal
+  blocked <- withMVar global $ const $
+    Timeout.timeout 500000 (attempt (tlInternalInitialize tidal))
+  check "busy attach fails without waiting" $ case blocked of
+    Just (Left e) -> "unknown global transform" `isInfixOf` show e
+    _ -> False
+  ready <- attempt (tlInternalInitialize tidal)
+  check "released transform permits attachment" (either (const False) (const True) ready)
+  putStrLn "DONE attachBusy"
+
 faults = do
-  Timeline real b <- fresh
+  TLInternalTimeline real b <- tlInternalInitialize tidal
   st <- detached real
   let v=sPMapMV st
-      none label=sample (Timeline st b) >>= check label . null
+      none label=tlInternalSample (TLInternalTimeline st b) >>= check label . null
       forceRoot=readMap st >>= evaluate . M.size
-      put=install (Timeline st b) 1 (score a1)
+      put=tlInternalInstall (TLInternalTimeline st b) 1 (score a1)
       poison=PlayState (error "PAT") (error "MUTE") (error "SOLO") (error "HIST")
       test label m=swapMVar v m >> none label
   put
@@ -134,7 +145,7 @@ faults = do
   report "structure only, no flag/history query" b st [1]
   streamReplace st (ID ('1':error "STOCK_KEY_TAIL")) (s "bad")
   none "ordinary deferred key"
-  install (Timeline st b) 2 (score a2)
+  tlInternalInstall (TLInternalTimeline st b) 2 (score a2)
   none "helper leaves deferred key alone"
   result<-attempt forceRoot
   check "controlled witness forced key" (either (isInfixOf "STOCK_KEY_TAIL" . show) (const False) result)
@@ -147,9 +158,9 @@ faults = do
   report "recovered" b st [1]
   putStrLn "DONE faults"
 delayed = do
-  Timeline st b<-fresh
+  TLInternalTimeline st b<-tlInternalInitialize tidal
   control<-detached st
-  let put i txt=install (Timeline st b) i (score txt) >> ordinary control i txt
+  let put i txt=tlInternalInstall (TLInternalTimeline st b) i (score txt) >> ordinary control i txt
       ok=s "late"
       bad=ok {query= \q -> if start (arc q)>=100 then error "late-rollback" else query ok q}
   put 1 a1 >> put 2 a2 >> put 3 a3
@@ -168,8 +179,8 @@ delayed = do
   equal "after recovery" st control
   putStrLn "DONE delayed"
 races = do
-  Timeline st b<-fresh
-  let put=install (Timeline st b) 1 (score a1)
+  TLInternalTimeline st b<-tlInternalInitialize tidal
+  let put=tlInternalInstall (TLInternalTimeline st b) 1 (score a1)
       d=ordinary st 1 "xx"
       launch act=do
         a<-newEmptyMVar
@@ -180,7 +191,7 @@ races = do
   startGate<-newEmptyMVar
   done<-newEmptyMVar
   w<-launch (takeMVar startGate >> d >> putMVar done ())
-  observe (putMVar startGate () >> takeMVar done) (Timeline st b) >>= check "overlap" . null
+  tlInternalObserve (putMVar startGate () >> takeMVar done) (TLInternalTimeline st b) >>= check "overlap" . null
   w
   h<-launch (mapM_ (const put) [1..80::Int])
   o<-launch (mapM_ (const d) [1..80::Int])
@@ -199,7 +210,7 @@ races = do
   putStrLn "DONE races"
 {-# NOINLINE weakSetup #-}
 weakSetup st b=do
-  install (Timeline st b) 1 (score a1)
+  tlInternalInstall (TLInternalTimeline st b) 1 (score a1)
   m<-readMap st >>= evaluate
   p<-evaluate (psPattern (m M.! "1"))
   weak<-mkWeakPtr p Nothing
@@ -209,16 +220,16 @@ weakSetup st b=do
   _<-swapMVar (sPMapMV st) M.empty
   return weak
 retention=do
-  Timeline live b@(Book _ ref)<-fresh
+  TLInternalTimeline live b@(TLInternalBook _ ref)<-tlInternalInitialize tidal
   st<-detached live
   weak<-weakSetup st b
   performGC >> threadDelay 30000 >> performGC
   deRefWeak weak >>= check "dropped pattern collectable" . maybe True (const False)
-  Just (Entry _ cell rows)<-readIORef ref
+  Just (TLInternalEntry _ cell _ rows)<-readIORef ref
   deRefWeak cell >>= check "dropped map collectable" . maybe True (const False)
   check "metadata still held" (M.size rows==1)
-  mapM_ (\i->mapM_ (const (install (Timeline st b) i (score a2))) [1..4::Int]) [1..12]
-  sample (Timeline st b) >>= check "all pending" . null
+  mapM_ (\i->mapM_ (const (tlInternalInstall (TLInternalTimeline st b) i (score a2))) [1..4::Int]) [1..12]
+  tlInternalSample (TLInternalTimeline st b) >>= check "all pending" . null
   readMap st >>= evaluate . M.size
   performGC
   report "12 slots" b st [1..12]
@@ -226,9 +237,9 @@ retention=do
 
 -- Only these known inputs may be queried. No editor sample depends on this.
 musical = do
-  tl@(Timeline x b) <- fresh
+  tl@(TLInternalTimeline x b) <- tlInternalInitialize tidal
   y <- detached x
-  let put (i,txt) = install tl i (score txt) >> ordinary y i txt
+  let put (i,txt) = tlInternalInstall tl i (score txt) >> ordinary y i txt
   mapM_ put [(1,a1),(2,a2),(3,a3)]
   report "natural before oracle" b x [1,2,3]
   equal "stock [0,40)" x y
@@ -257,3 +268,5 @@ musical = do
         report "tempo structure" b x [1,2,3]
   mapM_ phase [0.5,1.25]
   putStrLn "DONE musical"
+
+:}

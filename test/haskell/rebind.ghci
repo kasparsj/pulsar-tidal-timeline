@@ -1,9 +1,7 @@
 :set -XOverloadedStrings
-import qualified Timeline as T
-import Checks (report)
 import Sound.Tidal.Context
-tl@(T.Timeline st b) <- T.fresh
-let t1 = T.install tl 1
+tl@(TLInternalTimeline st b) <- tlInternalInitialize tidal
+let t1 = tlInternalInstall tl 1
 let d1 = streamReplace st 1 . (|< orbit 0)
 report "new session" b st []
 t1 "<bd!8 bd*2!4 [bd sd]!8>"

@@ -4,19 +4,27 @@ const fs = require('node:fs')
 const os = require('node:os')
 const path = require('node:path')
 const {spawnSync} = require('node:child_process')
+const {args,prepare} = require('./haskell/runtime')
 
-for (const [name, count] of [['matrix',55], ['faults',17], ['delayed',6],
+for (const [name, count] of [['matrix',55], ['attachBusy',2], ['shadow',12], ['faults',17], ['delayed',6],
   ['races',6], ['retention',7], ['rebind',6], ['rebind',6], ['musical',10]]) {
   test(name, () => {
-    const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'timeline-stock-'))
+    const cwd = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'timeline-stock-')))
     try {
-      fs.copyFileSync('haskell/Timeline.hs', path.join(cwd, 'Timeline.hs'))
-      fs.copyFileSync('test/haskell/Checks.hs', path.join(cwd, 'Checks.hs'))
+      const shadow = name === 'shadow'
+      const boot = shadow ? prepare(cwd, 'shadow.ghci')
+        .replace(':script Timeline.ghci', [
+          'import qualified Prelude as ShadowPrelude',
+          'import Prelude',
+          'let unwords = ShadowPrelude.const "sd" :: [ShadowPrelude.String] -> ShadowPrelude.String',
+          'let (||) _ _ = ShadowPrelude.True',
+          'let (==) _ _ = ShadowPrelude.True',
+          ':script Timeline.ghci'
+        ].join('\n')).replace('timelineStop\n','') : prepare(cwd, 'checks.ghci')
       const rebind = name === 'rebind'
-      const input = rebind ? fs.readFileSync('test/haskell/rebind.ghci') :
-        'import Checks\n' + name + '\n:quit\n'
-      const result = spawnSync('ghci', ['-ignore-dot-ghci', '-v0', '-fobject-code',
-        '-DTIMELINE_TEST', 'Checks.hs'], {
+      const input = boot + (rebind ? fs.readFileSync('test/haskell/rebind.ghci','utf8') :
+        shadow ? '' : name + '\n:quit\n')
+      const result = spawnSync('ghci', args, {
         cwd, input, encoding:'utf8', timeout:12000, killSignal:'SIGKILL',
         env:{...process.env, TMPDIR:cwd, TIDAL_PULSAR_CLOCK_DIR:cwd}
       })
@@ -35,6 +43,44 @@ for (const [name, count] of [['matrix',55], ['faults',17], ['delayed',6],
       if (name === 'musical') console.log(result.stdout)
     } finally {
       fs.rmSync(cwd, {recursive:true, force:true})
+    }
+  })
+}
+
+for (const timeout of [false,true]) {
+  test(timeout ? 'provisional publisher expires' : 'provisional publisher revoked', () => {
+    const cwd = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'timeline-auth-')))
+    try {
+      const boot = prepare(cwd, 'authorization.ghci')
+        .replace('fixtureAccepted <- FixtureDirectory.renameFile "pending" "accepted"\n','')
+        .replace('timelineStop\n','')
+      const input = boot + [
+        'session <- tidalStreamWitnessV1 tidal',
+        'authorizationCheck "provisional witness available" (ProofList.isPrefixOf "p-" session)',
+        'authorizationRejected "unaccepted helper rejected" (t1 "<bd!2>")',
+        'authorizationRejected "unaccepted restart rejected" timelineRestart',
+        timeout
+          ? 'ProofThread.threadDelay 26000000'
+          : 'ProofDirectory.removeFile "pending"',
+        'authorizationCheckRetired session',
+        'pendingExists <- ProofDirectory.doesPathExist "pending"',
+        'authorizationCheck "pending removed" (not pendingExists)',
+        'ProofPrelude.putStrLn "DONE authorization"',
+        ':quit'
+      ].join('\n') + '\n'
+      const result = spawnSync('ghci', args, {
+        cwd,input,encoding:'utf8',timeout:timeout ? 34000 : 12000,killSignal:'SIGKILL',
+        env:{...process.env,TMPDIR:cwd,TIDAL_PULSAR_CLOCK_DIR:cwd}
+      })
+      const log = result.stdout + result.stderr
+      assert.ifError(result.error)
+      assert.equal(result.status,0,log)
+      assert.doesNotMatch(log,/error:|FAIL |\*\*\* Exception/)
+      assert.match(log,/^DONE authorization$/m)
+      assert.equal((log.match(/^PASS /gm) || []).length,10,log)
+      console.log(log)
+    } finally {
+      fs.rmSync(cwd,{recursive:true,force:true})
     }
   })
 }

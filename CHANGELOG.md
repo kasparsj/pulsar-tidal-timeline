@@ -1,3 +1,11 @@
+# Unreleased · Auto-Start
+
+M1 Auto-Start attaches to an existing verified Tidal stream using the current Pulsar GHCi. The saved setting detects each session once. Timeline maintains native transport, structural proof and optional Clock v1 matching. Clock started before Timeline requires an explicit Clock restart to link. Timeline publishes independently of panel visibility and can be stopped or restarted in GHCi.
+
+The previous boot generator, launcher and integration settings have been retired. Existing installed files and configuration remain to be managed separately by the operator.
+
+Formal timing qualification and live clearance remain outstanding.
+
 # 0.2.0-rc.1 · Release candidate
 
 Since 0.1.0: optional Clock v1 discovery, same-stream proof, linked length and native fallback. Regenerate the launcher and boot together. Silent remains the default. Includes the three source modules for local compilation.

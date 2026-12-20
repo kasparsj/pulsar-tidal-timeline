@@ -9,22 +9,19 @@ const delay = ms => new Promise(resolve => setTimeout(resolve, ms))
 
 function fixture() {
   const cwd = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'timeline-publisher-')))
-  for (const file of ['haskell/Timeline.hs', 'haskell/TimelinePublisher.hs',
-    'test/haskell/PublisherChecks.hs']) {
-    fs.copyFileSync(file, path.join(cwd, path.basename(file)))
-  }
+  const input = prepare(cwd, 'publisher-checks.ghci')
   return {
     cwd,
+    input,
     env:{...process.env, TMPDIR:cwd, TIDAL_PULSAR_CLOCK_DIR:cwd}
   }
 }
-const args = ['-ignore-dot-ghci', '-v0', '-fobject-code', '-DTIMELINE_TEST',
-  '-DTIMELINE_PUBLISHER_TEST', 'PublisherChecks.hs']
+const {args,prepare} = require('./haskell/runtime')
 
 test('publisher lifecycle, bounded work and fault isolation', () => {
   const options = fixture()
   try {
-    const result = spawnSync('ghci', args, {...options, input:'checks\n:quit\n',
+    const result = spawnSync('ghci', args, {...options, input:options.input+'checks\n:quit\n',
       encoding:'utf8', timeout:22000, killSignal:'SIGKILL'})
     const log = result.stdout + result.stderr
     assert.ifError(result.error)
@@ -46,7 +43,7 @@ test('publisher death leaves bounded latest files and clears selected feed', asy
   let log = ''
   child.stdout.on('data', data => { log += data })
   child.stderr.on('data', data => { log += data })
-  child.stdin.write('death\n')
+  child.stdin.write(options.input+'death\n')
   const watchdog = setTimeout(() => child.kill('SIGKILL'), 15000)
   let feed
   try {
@@ -108,7 +105,7 @@ test('measure both observer processes together on dense structure', async () => 
     }
   }
   try {
-    child.stdin.end('benchmark\n:quit\n')
+    child.stdin.end(options.input+'benchmark\n:quit\n')
     await wait(()=>fs.existsSync(file('selection')))
     const session = fs.readFileSync(file('selection'),'utf8')
     const Feed = require('../lib/timeline-feed')

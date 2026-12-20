@@ -1,0 +1,703 @@
+-- Post-boot Timeline for stock Tidal 1.10.1 in the GHC 9.6.7 GHCi context.
+-- GHC2021 and OverloadedStrings are preflighted by the caller.
+:set -XGADTs
+import Prelude
+import qualified Prelude as TLInternalPrelude
+import qualified Sound.Tidal.Context as TLInternalTidal
+import qualified Sound.Tidal.Pattern.Types as TLInternalPattern
+import qualified Control.Concurrent as TLInternalConcurrent
+import qualified Control.Exception as TLInternalException
+import qualified Control.Monad as TLInternalMonad
+import qualified Data.IORef as TLInternalRef
+import qualified Data.String as TLInternalString
+import qualified System.Mem.StableName as TLInternalName
+import qualified Data.Char as TLInternalChar
+import qualified Control.DeepSeq as TLInternalDeepSeq
+import qualified System.Mem.Weak as TLInternalWeak
+import qualified Data.List as TLInternalList
+import qualified Data.Time.Clock.POSIX as TLInternalPOSIXTime
+import qualified Data.Word as TLInternalWord
+import qualified Foreign.C.Error as TLInternalCError
+import qualified Foreign.C.String as TLInternalCString
+import qualified Foreign.C.Types as TLInternalCTypes
+import qualified GHC.Clock as TLInternalClock
+import qualified Numeric as TLInternalNumeric
+import qualified System.CPUTime as TLInternalCPUTime
+import qualified System.FilePath as TLInternalPath
+import qualified System.IO as TLInternalIO
+import qualified System.IO.Error as TLInternalIOError
+import qualified System.Posix.Files as TLInternalFiles
+import qualified System.Posix.IO as TLInternalPosixIO
+import qualified System.Posix.Process as TLInternalProcess
+import qualified System.Posix.Types as TLInternalTypes
+import qualified System.Posix.User as TLInternalUser
+import qualified System.Timeout as TLInternalTimeout
+import qualified System.Directory as TLInternalDirectory
+import qualified System.Environment as TLInternalEnvironment
+import qualified Data.Map.Strict as TLInternalMap
+import qualified Data.ByteString.Char8 as TLInternalBytes
+import qualified Data.ByteString.Builder as TLInternalJson
+import qualified Data.ByteString.Lazy as TLInternalLazy
+import qualified Data.Bits as TLInternalBits
+
+:{
+data TLInternalTimeline = TLInternalTimeline TLInternalTidal.Stream TLInternalBook
+
+tlInternalStream :: TLInternalTimeline -> TLInternalTidal.Stream
+tlInternalStream (TLInternalTimeline st _) = st
+
+data TLInternalScore = TLInternalScore !TLInternalPrelude.Int !TLInternalPrelude.Int TLInternalPrelude.String
+instance TLInternalString.IsString TLInternalScore where fromString = TLInternalScore 0 0
+instance TLInternalTidal.Stringy TLInternalScore where deltaContext x y (TLInternalScore _ _ a) = TLInternalScore x y a
+tlInternalGroups :: TLInternalTidal.TPat TLInternalPrelude.String -> TLInternalPrelude.Maybe [(TLInternalPrelude.String,TLInternalPrelude.Int)]
+tlInternalGroups (TLInternalTidal.TPat_Seq [TLInternalTidal.TPat_Polyrhythm (TLInternalPrelude.Just (TLInternalTidal.TPat_Atom _ 1)) [TLInternalTidal.TPat_Seq xs]]) = do
+  TLInternalMonad.guard (TLInternalPrelude.not (TLInternalPrelude.null xs))
+  parts <- TLInternalPrelude.mapM group1 xs
+  TLInternalMonad.guard (TLInternalPrelude.sum [n TLInternalPrelude.* c | (_,n,c) <- parts] TLInternalPrelude.<= 256)
+  TLInternalPrelude.return [(a,n) | (a,n,_) <- parts]
+  where
+    group1 (TLInternalTidal.TPat_Repeat n p) = section n p
+    group1 p = section 1 p
+    section n p = do
+      TLInternalMonad.guard (n TLInternalPrelude.> 0 TLInternalPrelude.&& n TLInternalPrelude.<= 256)
+      (a,c) <- atom (0::TLInternalPrelude.Int) p
+      TLInternalPrelude.return (a TLInternalPrelude.++ if n TLInternalPrelude.== 1 then "" else "!" TLInternalPrelude.++ TLInternalPrelude.show n,n,c)
+    atom :: TLInternalPrelude.Int -> TLInternalTidal.TPat TLInternalPrelude.String -> TLInternalPrelude.Maybe (TLInternalPrelude.String,TLInternalPrelude.Int)
+    atom d _ | d TLInternalPrelude.> 8 = TLInternalPrelude.Nothing
+    atom _ (TLInternalTidal.TPat_Atom _ a) = TLInternalPrelude.Just (a,1)
+    atom _ TLInternalTidal.TPat_Silence = TLInternalPrelude.Just ("~",1)
+    atom _ (TLInternalTidal.TPat_Fast (TLInternalTidal.TPat_Atom _ 2) (TLInternalTidal.TPat_Atom _ a)) = TLInternalPrelude.Just (a TLInternalPrelude.++ "*2",2)
+    atom d (TLInternalTidal.TPat_Seq ps) = do
+      TLInternalMonad.guard (TLInternalPrelude.not (TLInternalPrelude.null ps))
+      sub <- TLInternalPrelude.mapM (atom (d TLInternalPrelude.+ 1)) ps
+      TLInternalPrelude.return ("[" TLInternalPrelude.++ TLInternalPrelude.unwords (TLInternalPrelude.map TLInternalPrelude.fst sub) TLInternalPrelude.++ "]",TLInternalPrelude.sum (TLInternalPrelude.map TLInternalPrelude.snd sub))
+    atom _ _ = TLInternalPrelude.Nothing
+tlInternalGroups _ = TLInternalPrelude.Nothing
+type TLInternalParts = [(TLInternalPrelude.String,TLInternalPrelude.Int)]
+type TLInternalRows = TLInternalMap.Map TLInternalPrelude.Int TLInternalParts
+type TLInternalRoot = TLInternalName.StableName TLInternalTidal.PlayMap
+type TLInternalFX = TLInternalName.StableName (TLInternalTidal.ControlPattern -> TLInternalTidal.ControlPattern)
+data TLInternalEntry = TLInternalEntry !TLInternalRoot !(TLInternalWeak.Weak (TLInternalRef.IORef (),TLInternalTidal.PlayMap)) !(TLInternalName.StableName (TLInternalRef.IORef ())) !TLInternalRows
+data TLInternalBook = TLInternalBook !TLInternalFX !(TLInternalRef.IORef (TLInternalPrelude.Maybe TLInternalEntry))
+-- Attach only to a positively identified global identity.
+tlInternalInitialize st = do
+  known <- TLInternalException.evaluate (TLInternalPrelude.id :: TLInternalTidal.ControlPattern -> TLInternalTidal.ControlPattern)
+  fx <- TLInternalName.makeStableName known
+  current <- TLInternalConcurrent.tryReadMVar (TLInternalTidal.sGlobalFMV st) TLInternalPrelude.>>= TLInternalPrelude.traverse TLInternalName.makeStableName
+  TLInternalMonad.unless (current TLInternalPrelude.== TLInternalPrelude.Just fx) (TLInternalPrelude.fail "unknown global transform")
+  ref <- TLInternalRef.newIORef TLInternalPrelude.Nothing
+  TLInternalPrelude.return (TLInternalTimeline st (TLInternalBook fx ref))
+tlInternalReadNames st = do
+  r <- TLInternalConcurrent.tryReadMVar (TLInternalTidal.sPMapMV st) TLInternalPrelude.>>= TLInternalPrelude.traverse TLInternalName.makeStableName
+  f <- TLInternalConcurrent.tryReadMVar (TLInternalTidal.sGlobalFMV st) TLInternalPrelude.>>= TLInternalPrelude.traverse TLInternalName.makeStableName
+  TLInternalPrelude.return (r,f)
+
+-- Never demand the live map or the witness. Unknown and empty both clear rows.
+tlInternalSample :: TLInternalTimeline -> TLInternalPrelude.IO [(TLInternalPrelude.Int, TLInternalParts)]
+tlInternalSample = tlInternalObserve (TLInternalPrelude.return ())
+
+tlInternalObserve between (TLInternalTimeline st (TLInternalBook baseline ref)) = do
+  a <- tlInternalReadNames st
+  entry <- TLInternalRef.readIORef ref
+  case entry of
+    TLInternalPrelude.Nothing -> TLInternalPrelude.return []
+    TLInternalPrelude.Just (TLInternalEntry _ done good rows) -> do
+      slot <- TLInternalWeak.deRefWeak done
+      n <- case slot of
+        TLInternalPrelude.Just (ok,actual) -> do
+          receipt <- TLInternalName.makeStableName ok
+          if good TLInternalPrelude.== receipt then TLInternalPrelude.Just TLInternalPrelude.<$> TLInternalName.makeStableName actual else TLInternalPrelude.return TLInternalPrelude.Nothing
+        _ -> TLInternalPrelude.return TLInternalPrelude.Nothing
+      between
+      b <- tlInternalReadNames st
+      if n TLInternalPrelude./= TLInternalPrelude.Nothing TLInternalPrelude.&& a TLInternalPrelude.== (n,TLInternalPrelude.Just baseline) TLInternalPrelude.&& b TLInternalPrelude.== a
+        then TLInternalException.evaluate (TLInternalDeepSeq.force (TLInternalMap.toList rows))
+        else TLInternalPrelude.return []
+-- The interpreted runtime can allocate separate Boolean closures. A unique
+-- evaluated IORef is a positive receipt only when natural map demand reaches
+-- the successful branch. Neither sampling nor the weak pointer forces that map.
+{-# NOINLINE tlInternalForward #-}
+tlInternalForward :: TLInternalRef.IORef () -> TLInternalTidal.PlayMap -> TLInternalTidal.PlayMap
+tlInternalForward ok m = ok `TLInternalPrelude.seq` m
+{-# NOINLINE tlInternalAccepted #-}
+tlInternalAccepted :: TLInternalTidal.PlayMap -> TLInternalRef.IORef () -> TLInternalRef.IORef () -> TLInternalRef.IORef ()
+tlInternalAccepted m yes no = if TLInternalMap.null m then no else yes
+
+tlInternalInstall :: TLInternalTimeline -> TLInternalPrelude.Int -> TLInternalScore -> TLInternalPrelude.IO ()
+tlInternalInstall (TLInternalTimeline st (TLInternalBook _ ref)) i (TLInternalScore col line lit) = do
+  TLInternalMonad.unless (i TLInternalPrelude.>= 1 TLInternalPrelude.&& i TLInternalPrelude.<= 12 TLInternalPrelude.&& TLInternalPrelude.length (TLInternalPrelude.take 4097 lit) TLInternalPrelude.<= 4096 TLInternalPrelude.&& TLInternalPrelude.all (\c -> TLInternalChar.isAscii c TLInternalPrelude.&& (TLInternalChar.isAlphaNum c TLInternalPrelude.|| TLInternalPrelude.elem c ("<>[]!* ~"::TLInternalPrelude.String))) lit) (TLInternalPrelude.fail "limits")
+  ast <- TLInternalPrelude.either (TLInternalPrelude.const (TLInternalPrelude.fail "parse")) TLInternalPrelude.return (TLInternalTidal.parseTPat lit)
+  parts <- TLInternalPrelude.maybe (TLInternalPrelude.fail "unsupported") (TLInternalException.evaluate TLInternalPrelude.. TLInternalDeepSeq.force) (tlInternalGroups ast)
+  let !raw = TLInternalTidal.s (TLInternalTidal.deltaContext col line (TLInternalTidal.toPat ast)) TLInternalTidal.|< TLInternalTidal.orbit (TLInternalPrelude.fromIntegral (i TLInternalPrelude.- 1))
+      !key = TLInternalPrelude.show i
+  !t <- TLInternalTidal.streamGetNow st
+  -- mirror Tidal 1.10.1 Process.hs:333-345. No forcing of old map or keys.
+  _ <- TLInternalException.evaluate (TLInternalTidal.queryArc raw (TLInternalTidal.Arc 0 0))
+  let wrapped = TLInternalTidal.withQueryControls (TLInternalMap.union (TLInternalMap.singleton TLInternalPattern.patternTimeID (TLInternalTidal.VR t))) TLInternalPrelude.$
+                  raw TLInternalTidal.# TLInternalTidal.pS "_id_" (TLInternalPrelude.pure key)
+      build TLInternalPrelude.Nothing = TLInternalTidal.PlayState wrapped TLInternalPrelude.False TLInternalPrelude.False [wrapped]
+      build (TLInternalPrelude.Just old) = old {TLInternalTidal.psPattern=wrapped,TLInternalTidal.psHistory=raw:TLInternalTidal.psHistory old}
+  yes <- TLInternalRef.newIORef () TLInternalPrelude.>>= TLInternalException.evaluate
+  no <- TLInternalRef.newIORef () TLInternalPrelude.>>= TLInternalException.evaluate
+  good <- TLInternalName.makeStableName yes
+  TLInternalConcurrent.modifyMVarMasked_ (TLInternalTidal.sPMapMV st) TLInternalPrelude.$ \old -> do
+    n <- TLInternalName.makeStableName old
+    lastEntry <- TLInternalRef.readIORef ref
+    prior <- case lastEntry of
+      TLInternalPrelude.Nothing -> TLInternalPrelude.return TLInternalMap.empty
+      TLInternalPrelude.Just (TLInternalEntry pre done _ rows) -> do
+        final <- TLInternalWeak.deRefWeak done TLInternalPrelude.>>= TLInternalPrelude.traverse (\(_,root) -> TLInternalName.makeStableName root)
+        TLInternalPrelude.return (if n TLInternalPrelude.== pre TLInternalPrelude.|| TLInternalPrelude.Just n TLInternalPrelude.== final then rows else TLInternalMap.empty)
+    let !rows = TLInternalMap.insert i parts prior
+    let actual = TLInternalMap.insert key (build (TLInternalMap.lookup key old)) old
+        ok = tlInternalAccepted actual yes no
+        next = tlInternalForward ok actual
+    cell <- TLInternalWeak.mkWeak actual (ok,actual) TLInternalPrelude.Nothing
+    initial <- TLInternalName.makeStableName actual
+    pending <- TLInternalName.makeStableName next
+    let !entry = TLInternalEntry pending cell good rows
+    TLInternalRef.atomicWriteIORef ref (if pending TLInternalPrelude.== initial then TLInternalPrelude.Nothing else TLInternalPrelude.Just entry)
+    TLInternalPrelude.return next
+
+:}
+
+
+:{
+foreign import ccall safe "mkdirat"
+  tlInternalPubMkdirAt :: TLInternalCTypes.CInt -> TLInternalCString.CString -> TLInternalTypes.CMode -> TLInternalPrelude.IO TLInternalCTypes.CInt
+foreign import ccall safe "renameat"
+  tlInternalPubRenameAt :: TLInternalCTypes.CInt -> TLInternalCString.CString -> TLInternalCTypes.CInt -> TLInternalCString.CString -> TLInternalPrelude.IO TLInternalCTypes.CInt
+foreign import ccall safe "unlinkat"
+  tlInternalPubUnlinkAt :: TLInternalCTypes.CInt -> TLInternalCString.CString -> TLInternalCTypes.CInt -> TLInternalPrelude.IO TLInternalCTypes.CInt
+
+-- POSIX unlinkat uses platform-specific AT_REMOVEDIR. Darwin is the
+-- qualified platform for this phase.
+tlInternalPubRemoveDirectoryFlag :: TLInternalCTypes.CInt
+tlInternalPubRemoveDirectoryFlag = 0x80
+
+data TLInternalPubChannel = TLInternalPubTransport | TLInternalPubTracks deriving (TLInternalPrelude.Eq, TLInternalPrelude.Show)
+data TLInternalPubHooks = TLInternalPubHooks
+  { tlInternalPubBeforeSample :: TLInternalPubChannel -> TLInternalPrelude.IO ()
+  , tlInternalPubBeforeWrite :: TLInternalPubChannel -> TLInternalPrelude.IO ()
+  }
+
+tlInternalPubNoHooks :: TLInternalPubHooks
+tlInternalPubNoHooks = TLInternalPubHooks (TLInternalPrelude.const (TLInternalPrelude.return ())) (TLInternalPrelude.const (TLInternalPrelude.return ()))
+
+data TLInternalPubMetrics = TLInternalPubMetrics
+  { tlInternalPubTicks :: !TLInternalPrelude.Integer
+  , tlInternalPubPublished :: !TLInternalPrelude.Integer
+  , tlInternalPubSkipped :: !TLInternalPrelude.Integer
+  , tlInternalPubSampleFailures :: !TLInternalPrelude.Integer
+  , tlInternalPubWriteFailures :: !TLInternalPrelude.Integer
+  , tlInternalPubMaxSampleNs :: !TLInternalWord.Word64
+  , tlInternalPubMaxBytes :: !TLInternalPrelude.Int
+  , tlInternalPubCpuPs :: !TLInternalPrelude.Integer
+  } deriving (TLInternalPrelude.Show)
+
+tlInternalPubZero :: TLInternalPubMetrics
+tlInternalPubZero = TLInternalPubMetrics 0 0 0 0 0 0 0 0
+
+data TLInternalPubPublisher = TLInternalPubPublisher TLInternalTimeline TLInternalPrelude.FilePath TLInternalPubHooks
+  (TLInternalConcurrent.MVar (TLInternalPrelude.Maybe TLInternalPubRunning)) (TLInternalRef.IORef TLInternalPubMetrics) (TLInternalRef.IORef TLInternalPubMetrics)
+
+data TLInternalPubRunning = TLInternalPubRunning TLInternalPubSession TLInternalPubWorker TLInternalPubWorker
+data TLInternalPubWorker = TLInternalPubWorker TLInternalConcurrent.ThreadId (TLInternalConcurrent.MVar ())
+data TLInternalPubSession = TLInternalPubSession
+  { tlInternalPubRootPath :: TLInternalPrelude.FilePath
+  , tlInternalPubRootFd :: TLInternalTypes.Fd
+  , tlInternalPubSessionName :: TLInternalPrelude.String
+  , tlInternalPubSessionFd :: TLInternalTypes.Fd
+  , tlInternalPubTransportFiles :: TLInternalPubChannelFiles
+  , tlInternalPubTracksFiles :: TLInternalPubChannelFiles
+  }
+
+data TLInternalPubChannelFiles = TLInternalPubChannelFiles
+  { tlInternalPubFinalName :: TLInternalPrelude.FilePath
+  , tlInternalPubFinalIdentity :: TLInternalRef.IORef (TLInternalPrelude.Maybe TLInternalFiles.FileStatus)
+  , tlInternalPubTempName :: TLInternalPrelude.FilePath
+  , tlInternalPubTempIdentity :: TLInternalRef.IORef (TLInternalPrelude.Maybe TLInternalFiles.FileStatus)
+  }
+
+tlInternalPubNew :: TLInternalTimeline -> TLInternalPrelude.FilePath -> TLInternalPrelude.IO TLInternalPubPublisher
+tlInternalPubNew tl root = tlInternalPubNewWithHooks tl root tlInternalPubNoHooks
+
+tlInternalPubNewWithHooks :: TLInternalTimeline -> TLInternalPrelude.FilePath -> TLInternalPubHooks -> TLInternalPrelude.IO TLInternalPubPublisher
+tlInternalPubNewWithHooks tl root hooks =
+  TLInternalPubPublisher tl root hooks TLInternalPrelude.<$> TLInternalConcurrent.newMVar TLInternalPrelude.Nothing TLInternalPrelude.<*> TLInternalRef.newIORef tlInternalPubZero TLInternalPrelude.<*> TLInternalRef.newIORef tlInternalPubZero
+
+tlInternalPubStats :: TLInternalPubPublisher -> TLInternalPrelude.IO (TLInternalPubMetrics, TLInternalPubMetrics)
+tlInternalPubStats (TLInternalPubPublisher _ _ _ _ transportMetrics trackMetrics) =
+  (,) TLInternalPrelude.<$> TLInternalRef.readIORef transportMetrics TLInternalPrelude.<*> TLInternalRef.readIORef trackMetrics
+
+tlInternalPubStart :: TLInternalPubPublisher -> TLInternalPrelude.IO TLInternalPrelude.String
+tlInternalPubStart (TLInternalPubPublisher tl root hooks state transportMetrics trackMetrics) =
+  TLInternalConcurrent.modifyMVarMasked state TLInternalPrelude.$ \active -> case active of
+    TLInternalPrelude.Just running@(TLInternalPubRunning session _ _) -> TLInternalPrelude.return (TLInternalPrelude.Just running, tlInternalPubSessionName session)
+    TLInternalPrelude.Nothing -> do
+      session <- tlInternalPubCreateSession root
+      (do
+        TLInternalRef.writeIORef transportMetrics tlInternalPubZero
+        TLInternalRef.writeIORef trackMetrics tlInternalPubZero
+        transport <- tlInternalPubLaunch (tlInternalPubRunWorker tl session hooks TLInternalPubTransport transportMetrics)
+        -- Keep the same independent 4 Hz deadlines, but avoid launching
+        -- both samples and atomic writes in the same scheduling slice.
+        tracks <- tlInternalPubLaunch (TLInternalConcurrent.threadDelay 25000 TLInternalPrelude.>> tlInternalPubRunWorker tl session hooks TLInternalPubTracks trackMetrics)
+                    `TLInternalException.onException` tlInternalPubJoinWorker transport
+        TLInternalPrelude.return (TLInternalPrelude.Just (TLInternalPubRunning session transport tracks), tlInternalPubSessionName session))
+        `TLInternalException.onException` tlInternalPubDestroySession session
+
+tlInternalPubStop :: TLInternalPubPublisher -> TLInternalPrelude.IO ()
+tlInternalPubStop (TLInternalPubPublisher _ _ _ state _ _) = TLInternalException.mask TLInternalPrelude.$ \restore -> do
+  done <- TLInternalConcurrent.newEmptyMVar
+  active <- TLInternalConcurrent.takeMVar state
+  case active of
+    TLInternalPrelude.Nothing -> TLInternalConcurrent.putMVar state TLInternalPrelude.Nothing
+    TLInternalPrelude.Just (TLInternalPubRunning session transport tracks) -> do
+      -- The caller can be interrupted while waiting. The owner still joins
+      -- both workers and retires the handle before allowing another tlInternalPubStart.
+      let retire = do
+            result <- TLInternalException.try (tlInternalPubJoinWorker transport TLInternalPrelude.>> tlInternalPubJoinWorker tracks TLInternalPrelude.>> tlInternalPubDestroySession session)
+            TLInternalConcurrent.putMVar state TLInternalPrelude.Nothing
+            TLInternalConcurrent.putMVar done (result :: TLInternalPrelude.Either TLInternalException.SomeException ())
+      _ <- TLInternalConcurrent.forkIO retire `TLInternalException.onException` TLInternalConcurrent.putMVar state active
+      restore (TLInternalConcurrent.takeMVar done) TLInternalPrelude.>>= TLInternalPrelude.either TLInternalException.throwIO TLInternalPrelude.return
+
+tlInternalPubLaunch :: TLInternalPrelude.IO () -> TLInternalPrelude.IO TLInternalPubWorker
+tlInternalPubLaunch action = do
+  done <- TLInternalConcurrent.newEmptyMVar
+  tid <- TLInternalConcurrent.forkIOWithUnmask TLInternalPrelude.$ \unmask -> unmask action `TLInternalException.finally` TLInternalConcurrent.putMVar done ()
+  TLInternalPrelude.return (TLInternalPubWorker tid done)
+
+tlInternalPubJoinWorker :: TLInternalPubWorker -> TLInternalPrelude.IO ()
+tlInternalPubJoinWorker (TLInternalPubWorker tid done) = TLInternalConcurrent.killThread tid TLInternalPrelude.>> TLInternalConcurrent.readMVar done
+
+-- Follow no path component, hold the root and session descriptors, and use
+-- descriptor-relative writes. The caller supplies an existing canonical root.
+tlInternalPubDirFlags :: TLInternalPosixIO.OpenFileFlags
+tlInternalPubDirFlags = TLInternalPosixIO.defaultFileFlags {TLInternalPosixIO.directory=TLInternalPrelude.True, TLInternalPosixIO.nofollow=TLInternalPrelude.True, TLInternalPosixIO.cloexec=TLInternalPrelude.True}
+
+tlInternalPubOpenDirectoryAt :: TLInternalPrelude.Maybe TLInternalTypes.Fd -> TLInternalPrelude.FilePath -> TLInternalPrelude.IO TLInternalTypes.Fd
+tlInternalPubOpenDirectoryAt parent name = TLInternalPosixIO.openFdAt parent name TLInternalPosixIO.ReadOnly tlInternalPubDirFlags
+
+tlInternalPubOpenRoot :: TLInternalPrelude.FilePath -> TLInternalPrelude.IO TLInternalTypes.Fd
+tlInternalPubOpenRoot root = do
+  TLInternalMonad.unless (TLInternalPath.isAbsolute root TLInternalPrelude.&& TLInternalPath.normalise root TLInternalPrelude.== root TLInternalPrelude.&& root TLInternalPrelude./= "/" TLInternalPrelude.&&
+          TLInternalPrelude.all (`TLInternalPrelude.notElem` [".",".."]) (TLInternalPath.splitDirectories root)) TLInternalPrelude.$
+    TLInternalPrelude.fail "Timeline requires a canonical absolute private root"
+  descend TLInternalPrelude.Nothing (TLInternalPath.splitDirectories root)
+  where
+    descend parent [] = TLInternalPrelude.maybe (TLInternalPrelude.fail "empty root") TLInternalPrelude.return parent
+    descend parent (name:rest) = do
+      fd <- tlInternalPubOpenDirectoryAt parent name
+      case rest of
+        [] -> TLInternalPrelude.return fd
+        _ -> TLInternalException.bracket (TLInternalPrelude.return fd) TLInternalPosixIO.closeFd TLInternalPrelude.$ \current -> descend (TLInternalPrelude.Just current) rest
+
+tlInternalPubPrivateDirectory :: TLInternalTypes.Fd -> TLInternalPrelude.IO ()
+tlInternalPubPrivateDirectory fd = do
+  info <- TLInternalFiles.getFdStatus fd
+  uid <- TLInternalUser.getEffectiveUserID
+  TLInternalMonad.unless (TLInternalFiles.isDirectory info TLInternalPrelude.&& TLInternalFiles.fileOwner info TLInternalPrelude.== uid TLInternalPrelude.&&
+          TLInternalFiles.fileMode info TLInternalBits..&. 0o7777 TLInternalPrelude.== 0o700) TLInternalPrelude.$
+    TLInternalPrelude.fail "Timeline directory must be owned and mode 0700"
+
+tlInternalPubSameFile :: TLInternalFiles.FileStatus -> TLInternalFiles.FileStatus -> TLInternalPrelude.Bool
+tlInternalPubSameFile a b = TLInternalFiles.fileID a TLInternalPrelude.== TLInternalFiles.fileID b TLInternalPrelude.&& TLInternalFiles.deviceID a TLInternalPrelude.== TLInternalFiles.deviceID b
+
+tlInternalPubSameDirectory :: TLInternalTypes.Fd -> TLInternalTypes.Fd -> TLInternalPrelude.IO ()
+tlInternalPubSameDirectory a b = do
+  tlInternalPubPrivateDirectory b
+  equal <- tlInternalPubSameFile TLInternalPrelude.<$> TLInternalFiles.getFdStatus a TLInternalPrelude.<*> TLInternalFiles.getFdStatus b
+  TLInternalMonad.unless equal (TLInternalPrelude.fail "Timeline directory identity changed")
+
+tlInternalPubNewChannel :: TLInternalPrelude.FilePath -> TLInternalPrelude.IO TLInternalPubChannelFiles
+tlInternalPubNewChannel name =
+  TLInternalPubChannelFiles name TLInternalPrelude.<$> TLInternalRef.newIORef TLInternalPrelude.Nothing TLInternalPrelude.<*> TLInternalPrelude.pure (name TLInternalPrelude.++ ".part") TLInternalPrelude.<*> TLInternalRef.newIORef TLInternalPrelude.Nothing
+
+tlInternalPubRandomToken :: TLInternalPrelude.IO TLInternalPrelude.String
+tlInternalPubRandomToken = TLInternalIO.withBinaryFile "/dev/urandom" TLInternalIO.ReadMode TLInternalPrelude.$ \h -> do
+  bytes <- TLInternalBytes.hGet h 16
+  TLInternalMonad.unless (TLInternalBytes.length bytes TLInternalPrelude.== 16) (TLInternalPrelude.fail "Timeline random token unavailable")
+  TLInternalPrelude.return (TLInternalPrelude.concatMap hex (TLInternalBytes.unpack bytes))
+  where hex c = let s = TLInternalNumeric.showHex (TLInternalPrelude.fromEnum c) "" in if TLInternalPrelude.length s TLInternalPrelude.== 1 then '0':s else s
+
+tlInternalPubCreateSession :: TLInternalPrelude.FilePath -> TLInternalPrelude.IO TLInternalPubSession
+tlInternalPubCreateSession root = TLInternalException.bracketOnError (tlInternalPubOpenRoot root) TLInternalPosixIO.closeFd TLInternalPrelude.$ \parent -> do
+  tlInternalPubPrivateDirectory parent
+  pid <- TLInternalProcess.getProcessID
+  token <- tlInternalPubRandomToken
+  let name = "p-" TLInternalPrelude.++ TLInternalPrelude.show pid TLInternalPrelude.++ "-" TLInternalPrelude.++ token
+  TLInternalCString.withCString name TLInternalPrelude.$ \n -> TLInternalCError.throwErrnoIfMinus1Retry_ "mkdirat" (tlInternalPubMkdirAt (TLInternalPrelude.fromIntegral parent) n 0o700)
+  TLInternalException.bracketOnError (tlInternalPubOpenDirectoryAt (TLInternalPrelude.Just parent) name) TLInternalPosixIO.closeFd TLInternalPrelude.$ \fd -> do
+    let rollback = TLInternalException.bracket (tlInternalPubOpenDirectoryAt (TLInternalPrelude.Just parent) name) TLInternalPosixIO.closeFd TLInternalPrelude.$ \current -> do
+          tlInternalPubSameDirectory fd current
+          tlInternalPubUnlinkNamed parent name tlInternalPubRemoveDirectoryFlag
+    (do
+      TLInternalFiles.setFdMode fd 0o700
+      tlInternalPubPrivateDirectory fd
+      transport <- tlInternalPubNewChannel "transport.json"
+      tracks <- tlInternalPubNewChannel "tracks.json"
+      TLInternalPrelude.return (TLInternalPubSession root parent name fd transport tracks)) `TLInternalException.onException` rollback
+
+tlInternalPubCheckSession :: TLInternalPubSession -> TLInternalPrelude.IO ()
+tlInternalPubCheckSession session = do
+  TLInternalException.bracket (tlInternalPubOpenRoot (tlInternalPubRootPath session)) TLInternalPosixIO.closeFd (tlInternalPubSameDirectory (tlInternalPubRootFd session))
+  TLInternalException.bracket (tlInternalPubOpenDirectoryAt (TLInternalPrelude.Just (tlInternalPubRootFd session)) (tlInternalPubSessionName session))
+    TLInternalPosixIO.closeFd (tlInternalPubSameDirectory (tlInternalPubSessionFd session))
+
+tlInternalPubTrySync :: TLInternalPrelude.IO a -> TLInternalPrelude.IO (TLInternalPrelude.Either TLInternalException.SomeException a)
+tlInternalPubTrySync action = TLInternalException.tryJust selector action
+  where selector e = case TLInternalException.fromException e :: TLInternalPrelude.Maybe TLInternalException.SomeAsyncException of
+          TLInternalPrelude.Just _ -> TLInternalPrelude.Nothing
+          TLInternalPrelude.Nothing -> TLInternalPrelude.Just e
+
+tlInternalPubIgnoreRecoverable :: TLInternalPrelude.IO () -> TLInternalPrelude.IO ()
+tlInternalPubIgnoreRecoverable action = do
+  _ <- tlInternalPubTrySync action
+  TLInternalPrelude.return ()
+
+tlInternalPubStatusAt :: TLInternalTypes.Fd -> TLInternalPrelude.FilePath -> TLInternalPrelude.IO (TLInternalPrelude.Maybe TLInternalFiles.FileStatus)
+tlInternalPubStatusAt fd name = TLInternalException.catchJust isMissing
+  (TLInternalPrelude.Just TLInternalPrelude.<$> TLInternalException.bracket (TLInternalPosixIO.openFdAt (TLInternalPrelude.Just fd) name TLInternalPosixIO.ReadOnly
+      TLInternalPosixIO.defaultFileFlags {TLInternalPosixIO.nofollow=TLInternalPrelude.True, TLInternalPosixIO.nonBlock=TLInternalPrelude.True, TLInternalPosixIO.cloexec=TLInternalPrelude.True})
+      TLInternalPosixIO.closeFd TLInternalFiles.getFdStatus) (\() -> TLInternalPrelude.return TLInternalPrelude.Nothing)
+  where isMissing e = if TLInternalIOError.isDoesNotExistError e then TLInternalPrelude.Just () else TLInternalPrelude.Nothing
+
+tlInternalPubCheckOwned :: TLInternalTypes.Fd -> TLInternalPrelude.FilePath -> TLInternalRef.IORef (TLInternalPrelude.Maybe TLInternalFiles.FileStatus) -> TLInternalPrelude.IO TLInternalPrelude.Bool
+tlInternalPubCheckOwned fd name identity = do
+  recorded <- TLInternalRef.readIORef identity
+  current <- tlInternalPubStatusAt fd name
+  case (recorded, current) of
+    (_, TLInternalPrelude.Nothing) -> TLInternalPrelude.return TLInternalPrelude.False
+    (TLInternalPrelude.Just a, TLInternalPrelude.Just b) | tlInternalPubSameFile a b TLInternalPrelude.&& TLInternalFiles.isRegularFile b TLInternalPrelude.&& TLInternalFiles.linkCount b TLInternalPrelude.== 1 -> TLInternalPrelude.return TLInternalPrelude.True
+    _ -> TLInternalPrelude.fail "Timeline file identity changed"
+
+tlInternalPubUnlinkNamed :: TLInternalTypes.Fd -> TLInternalPrelude.FilePath -> TLInternalCTypes.CInt -> TLInternalPrelude.IO ()
+tlInternalPubUnlinkNamed fd name flags = TLInternalCString.withCString name TLInternalPrelude.$ \n ->
+  TLInternalCError.throwErrnoIfMinus1Retry_ "unlinkat" (tlInternalPubUnlinkAt (TLInternalPrelude.fromIntegral fd) n flags)
+
+tlInternalPubRemoveOwned :: TLInternalTypes.Fd -> TLInternalPrelude.FilePath -> TLInternalRef.IORef (TLInternalPrelude.Maybe TLInternalFiles.FileStatus) -> TLInternalPrelude.IO ()
+tlInternalPubRemoveOwned fd name identity = do
+  known <- TLInternalRef.readIORef identity
+  case known of
+    TLInternalPrelude.Nothing -> TLInternalPrelude.return ()
+    TLInternalPrelude.Just _ -> do
+      exists <- tlInternalPubCheckOwned fd name identity
+      TLInternalMonad.when exists (tlInternalPubUnlinkNamed fd name 0)
+      TLInternalRef.writeIORef identity TLInternalPrelude.Nothing
+
+tlInternalPubDestroySession :: TLInternalPubSession -> TLInternalPrelude.IO ()
+tlInternalPubDestroySession session = cleanup `TLInternalException.finally` (TLInternalPosixIO.closeFd (tlInternalPubSessionFd session) `TLInternalException.finally` TLInternalPosixIO.closeFd (tlInternalPubRootFd session))
+  where
+    cleanup = do
+      tlInternalPubCheckSession session
+      let fd = tlInternalPubSessionFd session
+          remove files = tlInternalPubRemoveOwned fd (tlInternalPubTempName files) (tlInternalPubTempIdentity files)
+                         `TLInternalException.finally` tlInternalPubRemoveOwned fd (tlInternalPubFinalName files) (tlInternalPubFinalIdentity files)
+      remove (tlInternalPubTransportFiles session) `TLInternalException.finally` remove (tlInternalPubTracksFiles session)
+      tlInternalPubCheckSession session
+      tlInternalPubUnlinkNamed (tlInternalPubRootFd session) (tlInternalPubSessionName session) tlInternalPubRemoveDirectoryFlag
+
+-- There is at most one temporary file per worker. Only complete regular files
+-- are published. The temp file is never followed or overwritten.
+tlInternalPubWriteFrame :: TLInternalPubSession -> TLInternalPubChannelFiles -> TLInternalBytes.ByteString -> TLInternalPrelude.IO ()
+tlInternalPubWriteFrame session files bytes = TLInternalException.mask TLInternalPrelude.$ \restore -> do
+  tlInternalPubCheckSession session
+  let fd = tlInternalPubSessionFd session
+      name = tlInternalPubTempName files
+      identity = tlInternalPubTempIdentity files
+  tlInternalPubRemoveOwned fd name identity
+  (do
+    temp <- TLInternalPosixIO.openFdAt (TLInternalPrelude.Just fd) name TLInternalPosixIO.WriteOnly TLInternalPosixIO.defaultFileFlags
+      {TLInternalPosixIO.creat=TLInternalPrelude.Just 0o600, TLInternalPosixIO.exclusive=TLInternalPrelude.True, TLInternalPosixIO.nofollow=TLInternalPrelude.True, TLInternalPosixIO.cloexec=TLInternalPrelude.True}
+    h <- (do
+      info <- TLInternalFiles.getFdStatus temp
+      TLInternalRef.writeIORef identity (TLInternalPrelude.Just info)
+      TLInternalFiles.setFdMode temp 0o600
+      TLInternalPosixIO.fdToHandle temp) `TLInternalException.onException` TLInternalPosixIO.closeFd temp
+    restore (TLInternalBytes.hPut h bytes) `TLInternalException.finally` TLInternalIO.hClose h
+    tlInternalPubCheckSession session
+    tempOwned <- tlInternalPubCheckOwned fd name identity
+    TLInternalMonad.unless tempOwned (TLInternalPrelude.fail "Timeline temporary file missing")
+    _ <- tlInternalPubCheckOwned fd (tlInternalPubFinalName files) (tlInternalPubFinalIdentity files)
+    TLInternalCString.withCString name TLInternalPrelude.$ \from -> TLInternalCString.withCString (tlInternalPubFinalName files) TLInternalPrelude.$ \to ->
+      TLInternalCError.throwErrnoIfMinus1Retry_ "renameat"
+        (tlInternalPubRenameAt (TLInternalPrelude.fromIntegral fd) from (TLInternalPrelude.fromIntegral fd) to)
+    TLInternalRef.readIORef identity TLInternalPrelude.>>= TLInternalRef.writeIORef (tlInternalPubFinalIdentity files)
+    TLInternalRef.writeIORef identity TLInternalPrelude.Nothing)
+      `TLInternalException.onException` tlInternalPubIgnoreRecoverable (tlInternalPubRemoveOwned fd name identity)
+
+tlInternalPubJson :: TLInternalPrelude.String -> TLInternalJson.Builder
+tlInternalPubJson = TLInternalJson.string8
+
+tlInternalPubCommon :: TLInternalPubSession -> TLInternalPrelude.Integer -> TLInternalPrelude.Integer -> TLInternalJson.Builder
+tlInternalPubCommon session sequenceNo sampledAt =
+  tlInternalPubJson "{\"version\":1,\"session\":" TLInternalPrelude.<> tlInternalPubJson (TLInternalPrelude.show (tlInternalPubSessionName session)) TLInternalPrelude.<>
+  tlInternalPubJson ",\"sequence\":" TLInternalPrelude.<> TLInternalJson.integerDec sequenceNo TLInternalPrelude.<>
+  tlInternalPubJson ",\"sampledAt\":" TLInternalPrelude.<> TLInternalJson.integerDec sampledAt
+
+tlInternalPubTransportBody :: TLInternalTimeline -> TLInternalPrelude.IO TLInternalJson.Builder
+tlInternalPubTransportBody tl = do
+  let st = tlInternalStream tl
+      beats = TLInternalPrelude.realToFrac (TLInternalTidal.cBeatsPerCycle (TLInternalTidal.sConfig st)) :: TLInternalPrelude.Double
+  cycleNo <- (TLInternalPrelude.fromRational TLInternalPrelude.<$> TLInternalTidal.streamGetNow st) :: TLInternalPrelude.IO TLInternalPrelude.Double
+  cps <- (TLInternalPrelude.fromRational TLInternalPrelude.<$> TLInternalTidal.streamGetCPS st) :: TLInternalPrelude.IO TLInternalPrelude.Double
+  let bpm = cps TLInternalPrelude.* beats TLInternalPrelude.* 60
+      finite x = TLInternalPrelude.not (TLInternalPrelude.isNaN x TLInternalPrelude.|| TLInternalPrelude.isInfinite x)
+  TLInternalMonad.unless (TLInternalPrelude.all finite [cycleNo, bpm, beats] TLInternalPrelude.&& bpm TLInternalPrelude.> 0 TLInternalPrelude.&& beats TLInternalPrelude.> 0) TLInternalPrelude.$
+    TLInternalPrelude.fail "Timeline transport sample invalid"
+  TLInternalPrelude.return (tlInternalPubJson ",\"cycle\":" TLInternalPrelude.<> TLInternalJson.doubleDec cycleNo TLInternalPrelude.<> tlInternalPubJson ",\"bpm\":" TLInternalPrelude.<> TLInternalJson.doubleDec bpm TLInternalPrelude.<>
+          tlInternalPubJson ",\"beatsPerCycle\":" TLInternalPrelude.<> TLInternalJson.doubleDec beats TLInternalPrelude.<> tlInternalPubJson "}")
+
+
+
+-- Cache one encoding only. Every publication still requires a fresh proof
+-- and full structural equality, including order and repeated sections.
+tlInternalPubTrackBody :: TLInternalTimeline -> TLInternalRef.IORef (TLInternalPrelude.Maybe ([(TLInternalPrelude.Int, TLInternalParts)], TLInternalBytes.ByteString)) -> TLInternalPrelude.IO TLInternalJson.Builder
+tlInternalPubTrackBody tl cache = do
+  rows <- tlInternalSample tl
+  previous <- TLInternalRef.readIORef cache
+  case previous of
+    TLInternalPrelude.Just (old, bytes) | old TLInternalPrelude.== rows -> TLInternalPrelude.return (TLInternalJson.byteString bytes)
+    _ -> do
+      let body = tlInternalPubJson ",\"tracks\":[" TLInternalPrelude.<> commaList (TLInternalPrelude.map row rows) TLInternalPrelude.<> tlInternalPubJson "]}"
+      bytes <- TLInternalException.evaluate (TLInternalLazy.toStrict (TLInternalJson.toLazyByteString body))
+      TLInternalRef.writeIORef cache (TLInternalPrelude.Just (rows, bytes))
+      TLInternalPrelude.return (TLInternalJson.byteString bytes)
+  where
+    commaList = TLInternalPrelude.mconcat TLInternalPrelude.. TLInternalList.intersperse (tlInternalPubJson ",")
+    row (i, parts) = tlInternalPubJson "{\"id\":" TLInternalPrelude.<> TLInternalJson.intDec i TLInternalPrelude.<> tlInternalPubJson ",\"sections\":[" TLInternalPrelude.<>
+      commaList (TLInternalPrelude.map part parts) TLInternalPrelude.<> tlInternalPubJson "]}"
+    -- Timeline's accepted labels contain only restricted ASCII; no escape
+    -- sequences are necessary for the JSON strings.
+    part (label,duration) = tlInternalPubJson "[\"" TLInternalPrelude.<> tlInternalPubJson label TLInternalPrelude.<> tlInternalPubJson "\"," TLInternalPrelude.<> TLInternalJson.intDec duration TLInternalPrelude.<> tlInternalPubJson "]"
+
+-- A delayed runtime timer may lose the race to an already late sample.
+-- Enforce the same deadline at completion, independently of cancellation.
+tlInternalPubWithinBudget :: TLInternalWord.Word64 -> TLInternalWord.Word64 -> TLInternalPrelude.Bool
+tlInternalPubWithinBudget begin end = end TLInternalPrelude.- begin TLInternalPrelude.<= 25000000
+
+tlInternalPubRunWorker :: TLInternalTimeline -> TLInternalPubSession -> TLInternalPubHooks -> TLInternalPubChannel -> TLInternalRef.IORef TLInternalPubMetrics -> TLInternalPrelude.IO ()
+tlInternalPubRunWorker tl session hooks channel metrics = do
+  body <- case channel of
+    TLInternalPubTransport -> TLInternalPrelude.return (tlInternalPubTransportBody tl)
+    TLInternalPubTracks -> tlInternalPubTrackBody tl TLInternalPrelude.<$> TLInternalRef.newIORef TLInternalPrelude.Nothing
+  TLInternalClock.getMonotonicTimeNSec TLInternalPrelude.>>= loop body 1
+  where
+    files = if channel TLInternalPrelude.== TLInternalPubTransport then tlInternalPubTransportFiles session else tlInternalPubTracksFiles session
+    cap = if channel TLInternalPrelude.== TLInternalPubTransport then 4096 else 65536
+    period = 250000000
+    loop body !sequenceNo !scheduled = do
+      cpuStart <- TLInternalCPUTime.getCPUTime
+      sampleStart <- TLInternalClock.getMonotonicTimeNSec
+      sampledAt <- TLInternalPrelude.floor TLInternalPrelude.. ( TLInternalPrelude.* 1000) TLInternalPrelude.<$> TLInternalPOSIXTime.getPOSIXTime
+      let prefix = tlInternalPubCommon session sequenceNo sampledAt
+          encode suffix = do
+            let bytes = TLInternalLazy.toStrict (TLInternalJson.toLazyByteString (prefix TLInternalPrelude.<> suffix))
+            size <- TLInternalException.evaluate (TLInternalBytes.length bytes)
+            TLInternalMonad.unless (size TLInternalPrelude.<= cap) (TLInternalPrelude.fail "Timeline frame exceeds cap")
+            TLInternalPrelude.return bytes
+      result <- tlInternalPubTrySync TLInternalPrelude.$ TLInternalTimeout.timeout 25000 TLInternalPrelude.$ tlInternalPubBeforeSample hooks channel TLInternalPrelude.>> body TLInternalPrelude.>>= encode
+      sampleEnd <- TLInternalClock.getMonotonicTimeNSec
+      let success = case result of
+            TLInternalPrelude.Right (TLInternalPrelude.Just bytes) | tlInternalPubWithinBudget sampleStart sampleEnd -> TLInternalPrelude.Just bytes
+            _ -> TLInternalPrelude.Nothing
+      frame <- case success of
+        TLInternalPrelude.Just bytes -> TLInternalPrelude.return (TLInternalPrelude.Just bytes)
+        TLInternalPrelude.Nothing | channel TLInternalPrelude.== TLInternalPubTracks -> TLInternalPrelude.Just TLInternalPrelude.<$> encode (tlInternalPubJson ",\"tracks\":[]}")
+        TLInternalPrelude.Nothing -> TLInternalPrelude.return TLInternalPrelude.Nothing
+      written <- case frame of
+        TLInternalPrelude.Nothing -> TLInternalPrelude.return TLInternalPrelude.False
+        TLInternalPrelude.Just bytes -> do
+          outcome <- tlInternalPubTrySync (tlInternalPubBeforeWrite hooks channel TLInternalPrelude.>> tlInternalPubWriteFrame session files bytes)
+          TLInternalPrelude.return (case outcome of TLInternalPrelude.Right () -> TLInternalPrelude.True; TLInternalPrelude.Left _ -> TLInternalPrelude.False)
+      cpuEnd <- TLInternalCPUTime.getCPUTime
+      end <- TLInternalClock.getMonotonicTimeNSec
+      let next = scheduled TLInternalPrelude.+ period
+          missed = if end TLInternalPrelude.> next then (end TLInternalPrelude.- next) `TLInternalPrelude.div` period TLInternalPrelude.+ 1 else 0
+          target = next TLInternalPrelude.+ missed TLInternalPrelude.* period
+          count b = if b then 1 else 0
+      TLInternalRef.atomicModifyIORef' metrics TLInternalPrelude.$ \m ->
+        (TLInternalPubMetrics (tlInternalPubTicks m TLInternalPrelude.+ 1) (tlInternalPubPublished m TLInternalPrelude.+ count written)
+          (tlInternalPubSkipped m TLInternalPrelude.+ TLInternalPrelude.fromIntegral missed)
+          (tlInternalPubSampleFailures m TLInternalPrelude.+ count (TLInternalPrelude.maybe TLInternalPrelude.True (TLInternalPrelude.const TLInternalPrelude.False) success))
+          (tlInternalPubWriteFailures m TLInternalPrelude.+ count (TLInternalPrelude.maybe TLInternalPrelude.False (TLInternalPrelude.const (TLInternalPrelude.not written)) frame))
+          (TLInternalPrelude.max (tlInternalPubMaxSampleNs m) (sampleEnd TLInternalPrelude.- sampleStart))
+          (TLInternalPrelude.max (tlInternalPubMaxBytes m) (TLInternalPrelude.maybe 0 TLInternalBytes.length frame))
+          (tlInternalPubCpuPs m TLInternalPrelude.+ cpuEnd TLInternalPrelude.- cpuStart), ())
+      TLInternalConcurrent.threadDelay (TLInternalPrelude.fromIntegral ((target TLInternalPrelude.- end) `TLInternalPrelude.div` 1000))
+      loop body (sequenceNo TLInternalPrelude.+ 1) target
+
+:}
+
+
+:{
+data TLInternalLaunchHandle = TLInternalLaunchHandle TLInternalPubPublisher TLInternalPrelude.FilePath (TLInternalConcurrent.MVar (TLInternalPrelude.Maybe (TLInternalFiles.FileStatus,TLInternalPrelude.String)))
+
+-- The editor owns the provisional request. Pin both its directory and the
+-- exact pending marker before publication. Acceptance renames that very
+-- marker; cancellation removes it. No arbitrary marker can authorize a writer.
+data TLInternalAuthorizationState = TLInternalPending | TLInternalAccepted | TLInternalCancelled
+data TLInternalAuthorization = TLInternalAuthorization TLInternalPrelude.FilePath TLInternalFiles.FileStatus TLInternalFiles.FileStatus TLInternalBytes.ByteString TLInternalWord.Word64 (TLInternalConcurrent.MVar TLInternalAuthorizationState)
+
+tlInternalMarker fd name = TLInternalException.mask TLInternalPrelude.$ \restore -> do
+  (stat,h) <- TLInternalException.bracketOnError
+    (TLInternalPosixIO.openFdAt (TLInternalPrelude.Just fd) name TLInternalPosixIO.ReadOnly
+      TLInternalPosixIO.defaultFileFlags {TLInternalPosixIO.nofollow=TLInternalPrelude.True,TLInternalPosixIO.nonBlock=TLInternalPrelude.True,TLInternalPosixIO.cloexec=TLInternalPrelude.True})
+    TLInternalPosixIO.closeFd TLInternalPrelude.$ \marker -> do
+      stat <- TLInternalFiles.getFdStatus marker
+      uid <- TLInternalUser.getEffectiveUserID
+      TLInternalMonad.unless (TLInternalFiles.isRegularFile stat TLInternalPrelude.&& TLInternalFiles.linkCount stat TLInternalPrelude.== 1 TLInternalPrelude.&&
+        TLInternalFiles.fileOwner stat TLInternalPrelude.== uid TLInternalPrelude.&& TLInternalFiles.fileMode stat TLInternalBits..&. 0o7777 TLInternalPrelude.== 0o600 TLInternalPrelude.&&
+        TLInternalFiles.fileSize stat TLInternalPrelude.== 32) (TLInternalPrelude.fail "invalid attachment marker")
+      h <- TLInternalPosixIO.fdToHandle marker
+      TLInternalPrelude.return (stat,h)
+  bytes <- restore (TLInternalBytes.hGet h 33) `TLInternalException.finally` TLInternalIO.hClose h
+  TLInternalMonad.unless (TLInternalBytes.length bytes TLInternalPrelude.== 32 TLInternalPrelude.&&
+    TLInternalBytes.all (\c -> TLInternalPrelude.elem c ("0123456789abcdef" :: TLInternalPrelude.String)) bytes)
+    (TLInternalPrelude.fail "invalid attachment challenge")
+  TLInternalPrelude.return (stat,bytes)
+
+tlInternalAuthorizationOpen root =
+  TLInternalException.bracket (tlInternalPubOpenRoot root) TLInternalPosixIO.closeFd TLInternalPrelude.$ \fd -> do
+    tlInternalPubPrivateDirectory fd
+    rootIdentity <- TLInternalFiles.getFdStatus fd
+    (markerIdentity,challenge) <- tlInternalMarker fd "pending"
+    begin <- TLInternalClock.getMonotonicTimeNSec
+    status <- TLInternalConcurrent.newMVar TLInternalPending
+    TLInternalPrelude.return (TLInternalAuthorization root rootIdentity markerIdentity challenge (begin TLInternalPrelude.+ 25000000000) status)
+
+tlInternalAuthorizationStep (TLInternalAuthorization root rootIdentity markerIdentity challenge deadline status) =
+  TLInternalConcurrent.modifyMVarMasked status TLInternalPrelude.$ \previous -> case previous of
+    TLInternalPending -> do
+      result <- tlInternalPubTrySync TLInternalPrelude.$ TLInternalException.bracket (tlInternalPubOpenRoot root) TLInternalPosixIO.closeFd TLInternalPrelude.$ \fd -> do
+        tlInternalPubPrivateDirectory fd
+        actual <- TLInternalFiles.getFdStatus fd
+        TLInternalMonad.unless (tlInternalPubSameFile rootIdentity actual) (TLInternalPrelude.fail "attachment root replaced")
+        let owned name = do
+              observed <- tlInternalPubTrySync (tlInternalMarker fd name)
+              TLInternalPrelude.return TLInternalPrelude.$ case observed of
+                TLInternalPrelude.Right (identity,bytes) -> tlInternalPubSameFile identity markerIdentity TLInternalPrelude.&& bytes TLInternalPrelude.== challenge
+                _ -> TLInternalPrelude.False
+        accepted <- owned "accepted"
+        if accepted then TLInternalPrelude.return TLInternalAccepted else do
+          now <- TLInternalClock.getMonotonicTimeNSec
+          pending <- owned "pending"
+          if pending TLInternalPrelude.&& now TLInternalPrelude.< deadline
+            then TLInternalPrelude.return TLInternalPending
+            else do
+              -- Expiry competes with the editor's atomic rename. Remove the
+              -- pinned pending marker, then check whether acceptance won.
+              TLInternalMonad.when pending (tlInternalPubIgnoreRecoverable (tlInternalPubUnlinkNamed fd "pending" 0))
+              won <- owned "accepted"
+              TLInternalPrelude.return (if won then TLInternalAccepted else TLInternalCancelled)
+      let next = TLInternalPrelude.either (TLInternalPrelude.const TLInternalCancelled) TLInternalPrelude.id result
+      TLInternalPrelude.return (next,next)
+    _ -> TLInternalPrelude.return (previous,previous)
+
+tlInternalRequireAccepted auth action = do
+  status <- tlInternalAuthorizationStep auth
+  case status of
+    TLInternalAccepted -> action
+    _ -> TLInternalPrelude.fail "Timeline attachment is not accepted"
+
+tlInternalWatchAuthorization auth handle = do
+  status <- tlInternalAuthorizationStep auth
+  case status of
+    TLInternalPending -> TLInternalConcurrent.threadDelay 50000 TLInternalPrelude.>> tlInternalWatchAuthorization auth handle
+    TLInternalAccepted -> TLInternalPrelude.return ()
+    TLInternalCancelled -> tlInternalLaunchStop handle
+
+tlInternalAuthorizedInstall auth timeline i score = tlInternalRequireAccepted auth (tlInternalInstall timeline i score)
+tlInternalAuthorizedRestart auth handle = tlInternalRequireAccepted auth (tlInternalLaunchRestart handle)
+
+-- A busy restart or different Stream (even in this GHCi) supplies no proof.
+tlInternalBootWithWitness timeline root = TLInternalException.mask_ TLInternalPrelude.$ do
+  auth <- tlInternalAuthorizationOpen root
+  handle <- tlInternalLaunchBoot timeline root
+  TLInternalEnvironment.setEnv "TIDAL_STREAM_WITNESS" "1" `TLInternalException.onException` tlInternalLaunchStop handle
+  _ <- TLInternalConcurrent.forkIOWithUnmask (\unmask -> unmask (tlInternalWatchAuthorization auth handle)) `TLInternalException.onException` tlInternalLaunchStop handle
+  TLInternalPrelude.return (handle,auth,tlInternalLaunchWitness auth timeline handle)
+
+tlInternalLaunchWitness auth timeline (TLInternalLaunchHandle _ _ state) candidate = do
+  authorized <- tlInternalAuthorizationStep auth
+  let original = tlInternalStream timeline
+  a <- original `TLInternalPrelude.seq` TLInternalName.makeStableName original
+  b <- candidate `TLInternalPrelude.seq` TLInternalName.makeStableName candidate
+  current <- TLInternalConcurrent.tryReadMVar state
+  TLInternalPrelude.return TLInternalPrelude.$ case current of
+    TLInternalPrelude.Just (TLInternalPrelude.Just (_,session)) | a TLInternalPrelude.== b, TLInternalPrelude.not (tlInternalCancelled authorized) -> session
+    _ -> "-"
+
+tlInternalCancelled TLInternalCancelled = TLInternalPrelude.True
+tlInternalCancelled _ = TLInternalPrelude.False
+
+tlInternalLaunchBoot timeline root = do
+  publisher <- tlInternalPubNew timeline root
+  handle <- TLInternalLaunchHandle publisher root TLInternalPrelude.<$> TLInternalConcurrent.newMVar TLInternalPrelude.Nothing
+  tlInternalLaunchRestart handle
+  TLInternalPrelude.return handle
+
+-- Only retire the announcement this handle created. Never replace a
+-- competing announcement, including one from another attachment in this REPL.
+tlInternalLaunchWithdraw publisher root previous = do
+  tlInternalPubStop publisher
+  let path = root TLInternalPath.</> "selection"
+  case previous of
+    TLInternalPrelude.Nothing -> TLInternalPrelude.return ()
+    TLInternalPrelude.Just (old,_) -> TLInternalIOError.catchIOError (do
+      now <- TLInternalFiles.getSymbolicLinkStatus path
+      TLInternalMonad.when (TLInternalFiles.fileID old TLInternalPrelude.== TLInternalFiles.fileID now TLInternalPrelude.&& TLInternalFiles.deviceID old TLInternalPrelude.== TLInternalFiles.deviceID now)
+        (TLInternalDirectory.removeFile path)) (\e -> if TLInternalIOError.isDoesNotExistError e then TLInternalPrelude.return () else TLInternalPrelude.ioError e)
+
+-- Never let modifyMVar restore a retired generation on an exception.
+-- Preserve the inode only for retrying an incomplete withdrawal.
+tlInternalLaunchChange state action = do
+  result <- TLInternalConcurrent.modifyMVarMasked state TLInternalPrelude.$ \previous -> do
+    outcome <- TLInternalException.try (action previous)
+    case outcome of
+      TLInternalPrelude.Left e -> TLInternalPrelude.return (TLInternalPrelude.fmap (\(status,_) -> (status,"-")) previous, TLInternalPrelude.Left (e :: TLInternalException.SomeException))
+      TLInternalPrelude.Right next -> TLInternalPrelude.return (next, TLInternalPrelude.Right ())
+  TLInternalPrelude.either TLInternalException.throwIO TLInternalPrelude.return result
+
+tlInternalLaunchStop (TLInternalLaunchHandle publisher root state) = tlInternalLaunchChange state TLInternalPrelude.$ \previous ->
+  tlInternalLaunchWithdraw publisher root previous TLInternalPrelude.>> TLInternalPrelude.return TLInternalPrelude.Nothing
+
+tlInternalLaunchRestart (TLInternalLaunchHandle publisher root state) = tlInternalLaunchChange state TLInternalPrelude.$ \previous -> do
+  tlInternalLaunchWithdraw publisher root previous
+  session <- tlInternalPubStart publisher
+  let announce = TLInternalException.bracketOnError (TLInternalIO.openTempFile root "selection.tmp")
+        (\(name,h) -> TLInternalIO.hClose h `TLInternalException.finally` TLInternalDirectory.removeFile name) TLInternalPrelude.$ \(name,h) -> do
+          TLInternalIO.hPutStr h (TLInternalPath.takeFileName root TLInternalPrelude.++ " " TLInternalPrelude.++ session)
+          TLInternalIO.hClose h
+          status <- TLInternalFiles.getSymbolicLinkStatus name
+          TLInternalFiles.createLink name (root TLInternalPath.</> "selection")
+          TLInternalDirectory.removeFile name
+          TLInternalPrelude.return (TLInternalPrelude.Just (status,session))
+  announce `TLInternalException.onException` tlInternalPubStop publisher
+
+:}
+:set -XNoGADTs -XNoMonoLocalBinds
+
+-- All public functions are bound together only when attachment and publication succeed.
+:{
+(t1,t2,t3,t4,t5,t6,t7,t8,t9,t10,t11,t12,tidalStreamWitnessV1,timelineStop,timelineRestart) <- do
+  timeline <- tlInternalInitialize tidal
+  (handle,auth,witness) <- tlInternalBootWithWitness timeline __TIMELINE_ROOT__
+  TLInternalPrelude.return (tlInternalAuthorizedInstall auth timeline 1,
+    tlInternalAuthorizedInstall auth timeline 2,
+    tlInternalAuthorizedInstall auth timeline 3,
+    tlInternalAuthorizedInstall auth timeline 4,
+    tlInternalAuthorizedInstall auth timeline 5,
+    tlInternalAuthorizedInstall auth timeline 6,
+    tlInternalAuthorizedInstall auth timeline 7,
+    tlInternalAuthorizedInstall auth timeline 8,
+    tlInternalAuthorizedInstall auth timeline 9,
+    tlInternalAuthorizedInstall auth timeline 10,
+    tlInternalAuthorizedInstall auth timeline 11,
+    tlInternalAuthorizedInstall auth timeline 12,
+    witness,
+    tlInternalLaunchStop handle,
+    tlInternalAuthorizedRestart auth handle)
+:}

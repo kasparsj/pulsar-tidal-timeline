@@ -1,0 +1,35 @@
+import qualified Prelude as ProofPrelude
+import qualified System.Directory as ProofDirectory
+import qualified Control.Exception as ProofException
+import qualified Control.Concurrent as ProofThread
+import qualified Data.List as ProofList
+import qualified Data.Map.Strict as ProofMap
+:{
+authorizationCheck label ok = if ok then ProofPrelude.putStrLn ("PASS " ++ label) else ProofPrelude.fail ("FAIL " ++ label)
+
+authorizationRejected label action = do
+  result <- ProofException.try action :: IO (Either ProofException.SomeException ())
+  authorizationCheck label (either (const True) (const False) result)
+
+authorizationAwait label predicate = do
+  let loop 0 = authorizationCheck label False
+      loop n = do
+        ok <- predicate
+        if ok then authorizationCheck label True else ProofThread.threadDelay 10000 >> loop (n-1)
+  loop (300 :: Int)
+
+authorizationCheckRetired session = do
+  authorizationAwait "publisher withdrew" $ do
+    selection <- ProofDirectory.doesPathExist "selection"
+    directory <- ProofDirectory.doesPathExist session
+    return (not selection && not directory)
+  retired <- tidalStreamWitnessV1 tidal
+  authorizationCheck "cancelled witness rejected" (retired == "-")
+  authorizationRejected "cancelled restart rejected" timelineRestart
+  authorizationRejected "cancelled helper rejected" (t1 "<bd!2>")
+  timelineStop
+  remaining <- ProofDirectory.doesPathExist session
+  authorizationCheck "no writer restored" (not remaining)
+  m <- ProofThread.readMVar (sPMapMV tidal)
+  authorizationCheck "patterns untouched" (ProofMap.null m)
+:}
