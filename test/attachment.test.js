@@ -25,6 +25,9 @@ import Prelude -- implicit
 `
 test('attachment gates package and language identities',()=>{
   checkEnvironment(valid)
+  const newer=valid.replace('1.10.1-77a62669','1.10.3-8cd927fe')
+  assert.throws(()=>checkEnvironment(newer))
+  checkEnvironment(newer.replace('1.10.1-51f917de','1.10.2-ae81ecd8'))
   checkEnvironment(valid.replace('import Prelude -- implicit','tidal> import Prelude'))
   for(const bad of [
     valid.replace('77a62669','other'),
@@ -284,5 +287,90 @@ for(const phase of ['queued before execution','after provisional witness']) test
       ghci.removeListener('stdout',observe)
       association.dispose()
     }
+  })
+})
+
+// Replace only the wall clock in the temporary script. No audio, Link,
+// listeners or real clock are started by these session-binding tests.
+async function inertSession({run,ghci,added}) {
+  const write=ghci.writeLine
+  ghci.writeLine=line=>{
+    if (line.includes(':script ')) {
+      const file=path.join(added()[0],'attach.ghci')
+      const script=fs.readFileSync(file,'utf8')
+        .replace(/Timeline\w+Tidal\.streamGetNow (?:\(timeline\w+Stream (?:tl|timeline)\)|st)/g,'(return (144 :: Time))')
+        .replace(/Timeline\w+Tidal\.streamGetCPS st/g,'(return (1 :: Time))')
+      assert.doesNotMatch(script,/streamGetNow|streamGetCPS|startStream/)
+      fs.writeFileSync(file,script)
+    }
+    write(line)
+  }
+  await run([
+    'import qualified Control.Concurrent.MVar as MV',
+    'import qualified Data.Map.Strict as Map',
+    'import qualified Sound.Tidal.Stream.Types as Types',
+    'import qualified Sound.Tidal.Stream.Process as Stock',
+    'mp <- MV.newMVar (Map.empty :: PlayMap)',
+    'fx <- MV.newMVar (id :: ControlPattern -> ControlPattern)',
+    'controls <- MV.newMVar (Map.empty :: ValueMap)',
+    'let tidal = Types.Stream defaultConfig controls (error "CLOCK") Nothing mp fx []',
+    'let p i raw = Stock.updatePattern tidal i 144 raw',
+    ...Array.from({length:16},(_,i)=>'let d'+(i+1)+' = p '+(i===0?2:i+1)),
+    'let early = d1',
+    'let report label = MV.readMVar mp >>= \\m -> putStrLn (label ++ show [(k,length (psHistory v)) | (k,v) <- Map.toAscList m])',
+    'let it = 789 :: Int'
+  ])
+}
+
+test('explicit session binding captures originals, stops, renews and refuses later edits',async t=>{
+  await fixture(t,async f=>{
+    await inertSession(f)
+    const a=new Association({clear(){},select(){return {dispose(){}}}},()=>{})
+    try {
+      a.configure(false)
+      await a.enableSession()
+      assert.equal(a.enabled,false)
+      const out=await f.run(['let late = d1','r0 <- report "BEFORE"','r1 <- d1 (s "bd")','r2 <- early (s "hh")','r3 <- report "BOUND"','r4 <- print it'])
+      assert.match(out,/BEFORE\[\]/)
+      assert.match(out,/BOUND\[\("1",1\),\("2",1\)\]/)
+      assert.match(out,/789/)
+      await a.enableSession()
+      await f.run(['off <- timelineStop','a1 <- late (s "hh")','a2 <- timelineRestart','a3 <- d1 (s "hh")','a4 <- report "STOPPED"'])
+      assert.match(f.logs(),/STOPPED\[\("1",1\),\("2",3\)\]/)
+      await a.enableSession()
+      await f.run(['a5 <- d1 (s "hh")','a6 <- report "RENEWED"','let d1 = p 7'])
+      assert.match(f.logs(),/RENEWED\[\("1",2\),\("2",3\)\]/)
+      await assert.rejects(a.enableSession(),/definitions changed/)
+      await f.run(['a7 <- d1 (s "hh")','a8 <- report "CUSTOM"','a9 <- timelineStop'])
+      assert.match(f.logs(),/CUSTOM.*\("7",1\)/)
+      assert.doesNotMatch(f.logs(),/error:|\*\*\* Exception/)
+    } catch(error) {
+      throw Error(error.message+'\n'+f.logs().slice(-3500))
+    } finally { a.dispose() }
+  })
+})
+
+test('explicit session binding revokes a queued activation on lost ownership',async t=>{
+  await fixture(t,async f=>{
+    await inertSession(f)
+    const a=new Association({clear(){},select(){return {dispose(){}}}},()=>{})
+    const write=f.ghci.writeLine
+    let queued
+    f.ghci.writeLine=line=>{
+      if (!line.includes('TIMELINE_ENABLED_')) return write(line)
+      queued=line
+      a.conflict()
+      throw Error('Canceled queued activation')
+    }
+    try {
+      const first=a.enableSession()
+      await assert.rejects(a.enableSession(),/already in progress/)
+      await assert.rejects(first,/Canceled queued activation/)
+      assert(queued)
+      write(queued)
+      await f.run(['q1 <- d1 (s "hh")','q2 <- report "REVOKED"','q3 <- timelineStop'])
+      assert.match(f.logs(),/REVOKED\[\("2",1\)\]/)
+      await assert.rejects(a.enableSession(),/fresh interpreter/)
+    } finally { a.dispose() }
   })
 })

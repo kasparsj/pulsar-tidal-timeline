@@ -11,7 +11,7 @@ spec('Timeline menu and saved Auto-Start settings',async()=>{
   const entries=()=>atom.menu.template.find(m=>m.label==='Packages')?.submenu
     .filter(m=>m.label==='Tidal Timeline').flatMap(m=>m.submenu.filter(x=>x.command)) || []
   const menu=action=>assert.deepEqual(entries().map(x=>x.label),
-    ['Toggle Timeline',action+' Auto-Start','Diagnostics'])
+    ['Toggle Timeline','Enable for This Session',action+' Auto-Start','Diagnostics'])
   const keys=['tidalcycles.ghciPath','tidalcycles.bootTidalPath']
   const prior=[home+'/original-ghci',home+'/original.hs']
   keys.forEach((key,i)=>atom.config.set(key,prior[i]))
@@ -50,7 +50,7 @@ spec('Timeline menu and saved Auto-Start settings',async()=>{
     await atom.packages.deactivatePackage(pkg.name)
     assert.equal(entries().length,0)
     assert.deepEqual(paths(),prior)
-    console.log('PASS three menu actions, saved Auto-Start through package reload, settings and untouched Tidal paths')
+    console.log('PASS four menu actions, saved Auto-Start through package reload, settings and untouched Tidal paths')
   } finally {
     await atom.packages.deactivatePackage(pkg.name)
   }

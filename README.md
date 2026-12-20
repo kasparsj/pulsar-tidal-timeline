@@ -18,7 +18,15 @@ t2 $ s "sd" # gain 0.8
 t3 $ fast 2 $ s "hh"
 ```
 
-For an existing composition, change only the writer in the expression, for example from `d1` to `t1`. The sixteen helpers take ordinary control patterns. There is no replay. Only future deliberate evaluations can populate rows. Ordinary replacements, a changed global transform, hush or transitions can withdraw every row. The next deliberate helper evaluation can start a fresh snapshot.
+### Use existing d1–d16 scores in rehearsal
+
+After Tidal finishes booting, choose **Packages → Tidal Timeline → Enable for This Session** and confirm. Wait for the panel to open, then evaluate your next cue normally. You can leave Auto-Start off. Auto-Start alone never replaces your writers.
+
+**Experimental.** Preview can delay playback under load. This command shadows all sixteen writers, including custom definitions, for new evaluations. It uses standard replacement with default orbits 0–11 on lanes 1–12 and no default on lanes 13–16. Earlier aliases, direct `p` calls and existing music stay untouched. Hiding the panel does not stop preview. Evaluate `timelineStop` to stop the publisher and route subsequent calls to the captured writers. After `timelineRestart`, run the command again. If binding is uncertain or the definitions changed, boot a fresh interpreter without replaying cues.
+
+### Use the t helpers
+
+The sixteen helpers take ordinary control patterns. There is no replay. Only future deliberate evaluations can populate rows. Ordinary replacements, a changed global transform, hush or transitions can withdraw every row. The next deliberate helper evaluation can start a fresh snapshot.
 
 The panel shows the current cycle and up to 31 future cycles, sharing a 32-cycle query budget across active rows. Unsampled regions and unsupported cycles show `?`. A dash indicates a queried rest. A hold continues an earlier event. Timing marks give onset offsets, including simultaneous layers. A label such as `bd*4` describes evenly spaced sample hits. Detail shows the original sound name and offsets. Sample indices and other controls are omitted. This is a snapshot of pattern events with current controls. It cannot establish audibility or predict future control changes.
 

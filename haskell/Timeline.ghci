@@ -1,10 +1,9 @@
--- Post-boot Timeline for stock Tidal 1.10.1 in the GHC 9.6.7 GHCi context.
+-- Post-boot Timeline for the pinned Tidal packages in the GHC 9.6.7 GHCi context.
 -- GHC2021 and OverloadedStrings are preflighted by the caller.
 :set -XGADTs
 import Prelude
 import qualified Prelude as TLInternalPrelude
 import qualified Sound.Tidal.Context as TLInternalTidal
-import qualified Sound.Tidal.Pattern.Types as TLInternalPattern
 import qualified Control.Concurrent as TLInternalConcurrent
 import qualified Control.Exception as TLInternalException
 import qualified Control.Monad as TLInternalMonad
@@ -115,9 +114,11 @@ tlInternalInstallWith (TLInternalTimeline st (TLInternalBook baseline ref)) cloc
   let !raw = if i TLInternalPrelude.<= 12 then pat TLInternalTidal.|< TLInternalTidal.orbit (TLInternalPrelude.fromIntegral (i TLInternalPrelude.- 1)) else pat
       !key = TLInternalPrelude.show i
   !t <- clock
-  -- mirror Tidal 1.10.1 Process.hs:333-345. No forcing of old map or keys.
+  -- mirror both pinned versions of Process.hs:333-345. No forcing of old map or keys.
   _ <- TLInternalException.evaluate (TLInternalTidal.queryArc raw (TLInternalTidal.Arc 0 0))
-  let wrapped = TLInternalTidal.withQueryControls (TLInternalMap.union (TLInternalMap.singleton TLInternalPattern.patternTimeID (TLInternalTidal.VR t))) TLInternalPrelude.$
+  -- Both pinned cores use "_t_pattern". Direct core imports can be
+  -- ambiguous after the artist boot adds a second build of tidal-core.
+  let wrapped = TLInternalTidal.withQueryControls (TLInternalMap.union (TLInternalMap.singleton "_t_pattern" (TLInternalTidal.VR t))) TLInternalPrelude.$
                   raw TLInternalTidal.# TLInternalTidal.pS "_id_" (TLInternalPrelude.pure key)
       build TLInternalPrelude.Nothing = TLInternalTidal.PlayState wrapped TLInternalPrelude.False TLInternalPrelude.False [wrapped]
       build (TLInternalPrelude.Just old) = old {TLInternalTidal.psPattern=wrapped,TLInternalTidal.psHistory=raw:TLInternalTidal.psHistory old}
@@ -666,6 +667,46 @@ tlInternalLaunchWitness auth timeline (TLInternalLaunchHandle _ _ state) candida
     TLInternalPrelude.Just (TLInternalPrelude.Just (_,session)) | a TLInternalPrelude.== b, TLInternalPrelude.not (tlInternalCancelled authorized) -> session
     _ -> "-"
 
+-- Only the explicit editor command calls this. Keep the entire old writer
+-- in each closure. Never retry a call after the selected writer has started.
+tlInternalPrepare timeline auth handle candidate expected = do
+  let verify stream token = do
+        tlInternalRequireAccepted auth (TLInternalPrelude.return ())
+        actual <- tlInternalLaunchWitness auth timeline handle stream
+        TLInternalMonad.unless (actual TLInternalPrelude.== token TLInternalPrelude.&& token TLInternalPrelude./= "-")
+          (TLInternalPrelude.fail "Timeline session changed")
+  verify candidate expected
+  owner <- TLInternalRef.newIORef TLInternalPrelude.Nothing
+  let arm stream token root = do
+        verify stream token
+        request <- tlInternalAuthorizationOpen root
+        -- A delayed queue entry cannot commit a revoked request.
+        TLInternalPrelude.return (tlInternalRequireAccepted request (do
+          verify stream token
+          TLInternalRef.atomicWriteIORef owner (TLInternalPrelude.Just token)))
+      wrap lane original pat = do
+        token <- TLInternalRef.readIORef owner
+        live <- tlInternalOwnsSession auth handle token
+        if live then tlInternalInstall timeline lane pat else original pat
+  TLInternalPrelude.return (wrap,arm)
+
+-- A stopped, busy or replaced publisher must not block an ordinary cue.
+-- A restart creates a different token and needs fresh explicit approval.
+tlInternalOwnsSession (TLInternalAuthorization _ _ _ _ _ status)
+    (TLInternalLaunchHandle (TLInternalPubPublisher _ _ _ workers _ _) _ launch) owner = do
+  accepted <- TLInternalConcurrent.tryReadMVar status
+  current <- TLInternalConcurrent.tryReadMVar launch
+  running <- TLInternalConcurrent.tryReadMVar workers
+  case (owner,accepted,current,running) of
+    (TLInternalPrelude.Just token,TLInternalPrelude.Just TLInternalAccepted,
+     TLInternalPrelude.Just (TLInternalPrelude.Just (_,selected)),
+     TLInternalPrelude.Just (TLInternalPrelude.Just (TLInternalPubRunning session (TLInternalPubWorker _ a) (TLInternalPubWorker _ b))))
+      | token TLInternalPrelude.== selected TLInternalPrelude.&& token TLInternalPrelude.== tlInternalPubSessionName session -> do
+          transport <- TLInternalConcurrent.tryReadMVar a
+          tracks <- TLInternalConcurrent.tryReadMVar b
+          TLInternalPrelude.return (transport TLInternalPrelude.== TLInternalPrelude.Nothing TLInternalPrelude.&& tracks TLInternalPrelude.== TLInternalPrelude.Nothing)
+    _ -> TLInternalPrelude.return TLInternalPrelude.False
+
 tlInternalCancelled TLInternalCancelled = TLInternalPrelude.True
 tlInternalCancelled _ = TLInternalPrelude.False
 
@@ -718,7 +759,7 @@ tlInternalLaunchRestart (TLInternalLaunchHandle publisher root state) = tlIntern
 
 -- All public functions are bound together only when attachment and publication succeed.
 :{
-(t1,t2,t3,t4,t5,t6,t7,t8,t9,t10,t11,t12,t13,t14,t15,t16,tidalStreamWitnessV1,timelineStop,timelineRestart) <- do
+(t1,t2,t3,t4,t5,t6,t7,t8,t9,t10,t11,t12,t13,t14,t15,t16,tidalStreamWitnessV1,timelineStop,timelineRestart,tlInternalPrepareSession) <- do
   timeline <- tlInternalInitialize tidal
   (handle,auth,witness) <- tlInternalBootWithWitness timeline __TIMELINE_ROOT__
   TLInternalPrelude.return (tlInternalAuthorizedInstall auth timeline 1,
@@ -739,5 +780,6 @@ tlInternalLaunchRestart (TLInternalLaunchHandle publisher root state) = tlIntern
     tlInternalAuthorizedInstall auth timeline 16,
     witness,
     tlInternalLaunchStop handle,
-    tlInternalAuthorizedRestart auth handle)
+    tlInternalAuthorizedRestart auth handle,
+    tlInternalPrepare timeline auth handle)
 :}
