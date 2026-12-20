@@ -6,8 +6,8 @@ Open **Packages → Tidal Timeline → Diagnostics**. Check Auto-Start, runtime 
 |---|---|
 | Offline | Enable Auto-Start and boot Tidal in the ordinary supported GHCi. |
 | Connecting | Wait for the attachment and fresh samples. Check the Tidal console and Diagnostics if it persists. |
-| Attachment not verified | Check tidalcycles default interpreter, exact versions, language context and boot errors. Confirm that the boot defines a usable `tidal`. Existing `t1`–`t12`, witness or lifecycle bindings block attachment. After correcting the cause, boot a fresh GHCi. |
-| No verified tracks | Evaluate `t1 "<bd!8>"`. Ordinary edits and unknown transforms clear rows. Re-evaluate desired helpers when stock identity is restored. Empty rows do not establish silence. |
+| Attachment not verified | Check tidalcycles default interpreter, exact versions, language context and boot errors. Confirm that the boot defines a usable `tidal`. Existing `t1`–`t16`, witness or lifecycle bindings block attachment. After correcting the cause, boot a fresh GHCi. |
+| No verified tracks | Evaluate `t1 $ s "bd*2"`. Ordinary edits and unknown transforms clear rows. Re-evaluate desired helpers when stock identity is restored. Empty rows do not establish silence. |
 | Stopped | Evaluate `timelineRestart` in the same GHCi. |
 | Expired or unavailable | Wait for fresh samples. Tracks expire after 1 s and transport after 3 s clears both. Inspect the console if this persists. |
 | Ownership conflict | Boot a fresh interpreter to establish new ownership. |

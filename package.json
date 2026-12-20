@@ -10,6 +10,7 @@
     "CHANGELOG.md",
     "lib/clock-link.js",
     "lib/geometry.js",
+    "lib/windows.js",
     "lib/launch.js",
     "lib/main.js",
     "lib/session.js",

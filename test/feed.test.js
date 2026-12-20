@@ -49,17 +49,18 @@ test('strict complete snapshots and per-channel fault isolation',async t=>{
   const {feed,files} = await fixture(t)
   let n = 1
   const row = frames().tracks.tracks[0]
-  for (const bad of [{version:2},{session:session+'x'},{extra:true},{sequence:0},
-    {tracks:[row,row]},{tracks:[{...row,id:13}]},{tracks:[{...row,sections:[]}]},
-    ...[['',1],['bad"',1],['x',0],['x',257],['x',1.2],['x',1,2]].map(
-      part=>({tracks:[{id:2,sections:[part]}]})),{tracks:[]}]) {
+  for (const bad of [{version:1},{session:session+'x'},{extra:true},{sequence:0},
+    {tracks:[row,row]},{tracks:[{...row,id:17}]},{tracks:[{...row,cycles:[]}]},
+    {tracks:[{...row,cycles:Array(33).fill([])}]},{tracks:[{...row,start:1.2}]},
+    ...[['',0],['bad"',0],['x',-0.1],['x',1],['x',1.2],['x',1,2]].map(
+      part=>({tracks:[{id:2,start:13,cycles:[[part]]}]})),{tracks:[]}]) {
     files.tracks = {...frames(++n).tracks,...bad}
     await feed.poll('tracks')
     assert.deepEqual(feed.snapshot.tracks,[])
     assert.equal(feed.snapshot.transport.bpm,120)
     files.tracks = frames(++n).tracks
     await feed.poll('tracks')
-    assert.ok(Object.isFrozen(feed.snapshot.tracks[0].sections[0]))
+    assert.ok(Object.isFrozen(feed.snapshot.tracks[0].cycles[0][0]))
   }
   for (const data of ['{',' '.repeat(65537),JSON.stringify(files.tracks).replace('{','{"version":1,')]) {
     files.tracks = () => data
@@ -199,10 +200,10 @@ for (const size of ['reference','dense']) test('measure reader CPU at production
   const start = process.cpuUsage()
   for (let n=1;n<=10;n++) {
     const pair = frames(n,Date.now())
-    pair.tracks.tracks.push({id:2,sections:[['cp!4',4],['hh!4',4]]},
-      {id:3,sections:[['arpy!8',8],['sn!8',8]]})
-    if (size === 'dense') pair.tracks.tracks = Array.from({length:12},(_,i)=>
-      ({id:i+1,sections:Array(256).fill(['bd',1])}))
+    pair.tracks.tracks.push({id:2,start:13,cycles:[[['cp',0]]]},
+      {id:3,start:13,cycles:[[['arpy',0]]]})
+    if (size === 'dense') pair.tracks.tracks = Array.from({length:16},(_,i)=>
+      ({id:i+1,start:13,cycles:Array(2).fill(Array(16).fill(['bd',0]))}))
     for(const [k,v] of Object.entries(pair)) {
       const file = path.join(dir,k+'.json')
       fs.writeFileSync(file+'.part',JSON.stringify(v),{mode:0o600})
@@ -215,7 +216,7 @@ for (const size of ['reference','dense']) test('measure reader CPU at production
   // A poll may coincide with the final rename. Allow one further read.
   if (feed.snapshot.tracksSequence !== 10) await new Promise(resolve=>setTimeout(resolve,300))
   assert.equal(feed.snapshot.tracksSequence,10)
-  assert.equal(feed.snapshot.tracks.length,size==='dense'?12:3)
+  assert.equal(feed.snapshot.tracks.length,size==='dense'?16:3)
   console.log('Node reader plus fixture process CPU ms/tick',size,(elapsed.user+elapsed.system)/10000)
 })
 

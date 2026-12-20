@@ -87,7 +87,7 @@ test('real GHCi attaches once, pins the selection, and honors stop',async t=>{
     fs.chmodSync(announcement,0o644)
     await assert.rejects(()=>selection(launch),/Unsafe handshake/)
     fs.chmodSync(announcement,0o600)
-    const out=await run(['proof <- tidalStreamWitnessV1 tidal','showProof <- putStrLn proof','showIt <- print it','t1 "<bd!8>"'])
+    const out=await run(['proof <- tidalStreamWitnessV1 tidal','showProof <- putStrLn proof','showIt <- print it','t1 $ s "bd*2"'])
     assert(out.includes(session))
     assert(out.includes('789'))
     const wrong=await run(['import qualified Control.Concurrent.MVar as TestMap',
@@ -177,7 +177,7 @@ for(const phase of ['before preflight','during preflight']) test('ownership conf
       assert.deepEqual(added(),[])
       assert.equal(service.feed,null)
       assert.equal(history.at(-1),'Conflict')
-      const publicNames=[...Array.from({length:12},(_,i)=>'t'+(i+1)),
+      const publicNames=[...Array.from({length:16},(_,i)=>'t'+(i+1)),
         'timelineStop','timelineRestart','tidalStreamWitnessV1']
       await run(publicNames.map(name=>':t '+name))
       for(const name of publicNames)
@@ -259,7 +259,7 @@ for(const phase of ['queued before execution','after provisional witness']) test
       assert(!fs.existsSync(path.join(root,'accepted')))
       assert(!fs.readdirSync(root).some(name=>/^p-\d+-/.test(name)), 'Canceled publisher files must be withdrawn')
       if (phase==='queued before execution') {
-        const publicNames=[...Array.from({length:12},(_,i)=>'t'+(i+1)),
+        const publicNames=[...Array.from({length:16},(_,i)=>'t'+(i+1)),
           'timelineStop','timelineRestart','tidalStreamWitnessV1']
         await run(publicNames.map(name=>':t '+name))
         for(const name of publicNames)
