@@ -1,8 +1,8 @@
 # Pulsar Tidal Timeline
 
-A standalone Pulsar bottom panel for TidalCycles. Tracks repeat independently under one playhead. **Next in** shows cycles remaining in each section.
+A standalone Pulsar bottom panel for TidalCycles. Preview absolute sample events around the playhead. In Clock Passes mode the panel follows the current display window and counts down its remaining cycles.
 
-**Unreleased Auto-Start candidate** · [GPL-3.0-only](LICENSE) · [Notices](NOTICE.md) · optional `pulsar-tidal-clock` 0.2.0-rc.1 · service v1. [Changes](CHANGELOG.md)
+**Unreleased event preview candidate** · [GPL-3.0-only](LICENSE) · [Notices](NOTICE.md) · optional `pulsar-tidal-clock` 0.2.0-rc.1 · service v1. [Changes](CHANGELOG.md)
 
 ![Silent Clock dashboard above three Timeline rows](docs/combined-dark.png)
 
@@ -13,12 +13,14 @@ Build the candidate from this checkout using [DEVELOPMENT.md](https://github.com
 Evaluate these lines separately in a `.tidal` editor:
 
 ```haskell
-t1 "<bd!8 bd*2!4 [bd sd]!8>"
-t2 "<cp!4 hh!4>"
-t3 "<arpy!8 sn!8>"
+t1 $ s "bd*2"
+t2 $ s "sd" # gain 0.8
+t3 $ fast 2 $ s "hh"
 ```
 
-The periods are 20, 8 and 16 cycles. Ordinary `d1`–`d16` retain their existing meaning. **Any ordinary replacement can invalidate all structure**, even on a different track. Re-evaluate the `t` lines to restore them. Rows describe sampled structure, not audibility.
+For an existing composition, change only the writer in the expression, for example from `d1` to `t1`. The sixteen helpers take ordinary control patterns. There is no replay. Only future deliberate evaluations can populate rows. Ordinary replacements, a changed global transform, hush or transitions can withdraw every row. The next deliberate helper evaluation can start a fresh snapshot.
+
+The panel shows the current cycle and up to 31 future cycles, sharing a 32-cycle query budget across active rows. Unsampled regions and unsupported cycles show `?`. A dash indicates a queried rest. A hold continues an earlier event. Timing marks give onset offsets, including simultaneous layers. A label such as `bd*4` describes evenly spaced sample hits. Detail shows the original sound name and offsets. Sample indices and other controls are omitted. This is a snapshot of pattern events with current controls. It cannot establish audibility or predict future control changes.
 
 Set length accepts 0.25–512 cycles or equivalent minutes (`1.5` or `01:30`) while connected. Enter applies, Escape cancels. Minutes convert once at the current tempo. Tab to a track and use the arrow keys to inspect labels, or hover a block.
 
