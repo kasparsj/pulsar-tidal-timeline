@@ -5,7 +5,7 @@ const {layout,current,rhythm} = require('../../lib/geometry')
 const windowAt = require('../../lib/windows')
 const View = require('../../lib/view')
 const ClockLink = require('../../lib/clock-link')
-const clock = require(process.env.HOME+'/Work2/pulsar-tidal-clock/lib/position')
+const clock = require('../../../pulsar-tidal-clock/lib/position')
 
 test('production Clock window parity and exact change within the window',()=>{
   for (const span of [160,32.5,.3,161]) for (const width of [16,32,'8 16 8 32']) {
@@ -84,24 +84,32 @@ test('view uses fresh Clock window settings, absolute preview, keyboard and with
   assert.match(view.window.textContent,/Window 6\/10/)
   assert.match(view.window.textContent,/16.00 cycles left/)
   assert.equal(view.rows[0].rhythm.textContent,'bd*2')
-  assert.equal(view.rows[0].blocks[1].label,'—')
-  assert.equal(view.rows[0].blocks[2].label,'?')
+  assert.equal(view.start,160)
+  assert.equal(view.span,160)
+  const blocks=view.rows[0].blocks
+  assert.equal(blocks[0].label,'?')
+  assert.equal(blocks[2].label,'—')
+  assert.equal(blocks[3].label,'?')
   assert.match(view.freshness.textContent,/Sampled controls/)
-  assert.equal(view.rows[0].blocks[0].el.children.length,2)
-  assert.deepEqual(view.rows[0].blocks[0].el.children.map(e=>e.style.left),['0%','50%'])
-  assert.equal(view.rows[0].blocks[3].el.children[0].className,'tt-held')
-  assert.deepEqual(view.rows[0].blocks[4].el.children.map(e=>e.style.top),['0%','50%'])
-  assert.deepEqual(view.rows[0].blocks[4].el.children.map(e=>e.style.left),['0%','25%'])
-  const first=view.rows[0].blocks[0].el
+  const marks=b=>b.el.children.filter(e=>e.className==='tt-hit'||e.className==='tt-held')
+  assert.deepEqual(marks(blocks[1]).map(e=>e.style.left),['0%','50%'])
+  assert.equal(marks(blocks[4])[0].className,'tt-held')
+  assert.deepEqual(marks(blocks[5]).map(e=>e.style.top),['0%','50%'])
+  assert.deepEqual(marks(blocks[5]).map(e=>e.style.left),['0%','25%'])
+  const first=blocks[1].el
   first.focus()
   view.body.onkeydown({target:first,key:'ArrowRight',preventDefault(){},stopPropagation(){}})
-  assert.equal(global.document.activeElement,view.rows[0].blocks[1].el)
-  assert.equal(view.rows[0].blocks[1].el.tabIndex,0)
+  assert.equal(global.document.activeElement,blocks[2].el)
+  assert.equal(blocks[2].el.tabIndex,0)
+  assert.equal(view.follow,false)
+  assert.equal(view.pin,160)
   settings['pulsar-tidal-clock.cyclesPerSection']=32
   link.refresh()
   assert.match(view.window.textContent,/Window 3\/5/)
+  assert.equal(view.rows[0].meter.style.transform,'scaleX(0.5)')
   view.link({...frame,span:640},{mode:'passes',width:32})
   assert.equal(view.linkHint,'640 cycles')
+  assert.equal(view.length,640)
   settings['pulsar-tidal-clock.endBehavior']='overtime'
   link.refresh()
   assert.equal(view.window.textContent,'Clock windows unavailable')
@@ -110,4 +118,208 @@ test('view uses fresh Clock window settings, absolute preview, keyboard and with
   assert.equal(view.rows.length,0)
   assert.match(view.hint.textContent,/expired/)
   assert.equal(view.freshness.textContent,'')
+})
+
+test('publisher replacement resets absolute pins and discards previous transport anchor',t=>{
+  const original = {document:global.document,requestAnimationFrame:global.requestAnimationFrame,cancelAnimationFrame:global.cancelAnimationFrame}
+  t.after(()=>Object.assign(global,original))
+  global.document={activeElement:null,createElement:tag=>new Element(tag)}
+  global.requestAnimationFrame=()=>1
+  global.cancelAnimationFrame=()=>{}
+  const view=new View(20)
+  const frame={session:'clock',publisher:'a',span:160,cycle:240,bpm:128,beatsPerCycle:4,sampledAt:Date.now()}
+  const settings={mode:'passes',width:16}
+  const receive=transport=>view.receive({transport,tracks:[]})
+  view.link(frame,settings)
+  receive(frame)
+  view.show(true)
+  view.clock=()=>240
+  view.paint()
+  view.pan(1)
+  assert.equal(view.follow,false)
+  const replacement={...frame,publisher:'b'}
+  view.clock=()=>{throw Error('previous owner anchor must not be used')}
+  view.link(replacement,settings)
+  receive(replacement)
+  assert.equal(view.follow,true)
+  assert.equal(view.pin,null)
+  assert.equal(view.start,160)
+  const invalid={...replacement,span:1e-20}
+  view.link(invalid,settings)
+  receive(invalid)
+  assert.equal(view.length,20)
+  assert.match(view.linkHint,/span unavailable/)
+  assert.equal(view.window.textContent,'Clock windows unavailable')
+  view.link(null,null)
+  receive({...frame,session:'native'})
+  view.pan(1)
+  view.clock=()=>{throw Error('previous owner anchor must not be used')}
+  receive({...frame,session:'native',publisher:'b'})
+  assert.equal(view.follow,true)
+  assert.equal(view.pin,null)
+})
+
+test('large absolute ranges preserve density, coverage and keyboard endpoints',t=>{
+  const original = {document:global.document,requestAnimationFrame:global.requestAnimationFrame,cancelAnimationFrame:global.cancelAnimationFrame}
+  t.after(()=>Object.assign(global,original))
+  global.document={activeElement:null,createElement:tag=>new Element(tag)}
+  global.requestAnimationFrame=()=>1
+  global.cancelAnimationFrame=()=>{}
+  const view=new View(20)
+  view.axis.clientWidth=600
+  const tracks=[{id:1,start:999999997,cycles:[[ ['bd',0] ],[],null]}]
+  const frame={session:'clock',publisher:'a',span:1e9,cycle:999999998,bpm:128,beatsPerCycle:4,sampledAt:Date.now()}
+  view.link(frame,{mode:'passes',width:16})
+  view.receive({transport:frame,tracks})
+  view.clock=()=>frame.cycle
+  view.show(true)
+  const find=(element,cls)=>[...(element.className?.split(' ').includes(cls)?[element]:[]),...element.children.flatMap(child=>find(child,cls))]
+  const density=find(view.body,'tt-density')
+  assert.deepEqual(density.map(e=>e.className),['tt-density tt-density-sample','tt-density tt-density-rest'])
+  assert.ok(density.every(e=>e.getAttribute('aria-hidden')==='true'))
+  assert.equal(view.rows[0].blocks[1].width,1e-9)
+  assert.equal(find(view.body,'tt-coverage')[0].textContent,'2/2 known')
+  assert.equal(find(view.body,'tt-extent')[0].textContent,'[999999997,1000000000)')
+  const first=view.rows[0].blocks[1].el
+  const key=(target,key)=>view.body.onkeydown({target,key,preventDefault(){},stopPropagation(){}})
+  key(first,'End')
+  assert.ok(view.selection.cycle<1e9 && view.selection.cycle>=999999999)
+  const last=view.rows[0].blocks.at(-1).el
+  last.getBoundingClientRect=()=>({left:0,width:1})
+  view.body.onclick({target:last,clientX:1})
+  assert.ok(view.selection.cycle<1e9 && view.selection.cycle>=999999999)
+  view.pan(1)
+  view.paint()
+  assert.equal(find(view.body,'tt-coverage')[0].textContent,'0/2 known')
+  assert.equal(find(view.body,'tt-extent')[0].textContent,'[999999997,1000000000)')
+})
+
+test('section label spacing is bounded while nearby section lines remain',t=>{
+  const original = {document:global.document,requestAnimationFrame:global.requestAnimationFrame,cancelAnimationFrame:global.cancelAnimationFrame}
+  t.after(()=>Object.assign(global,original))
+  global.document={activeElement:null,createElement:tag=>new Element(tag)}
+  global.requestAnimationFrame=()=>1
+  global.cancelAnimationFrame=()=>{}
+  const view=new View(160)
+  view.axis.clientWidth=640
+  const frame={session:'clock',publisher:'a',span:160,cycle:0,bpm:128,beatsPerCycle:4,sampledAt:Date.now()}
+  const tracks=[{id:1,start:0,cycles:[[]]}]
+  view.link(frame,{mode:'passes',width:'1 1 1 157'})
+  view.receive({transport:frame,tracks})
+  view.clock=()=>0
+  view.show(true)
+  const labels=()=>view.axis.children.filter(e=>e.className==='tt-section-marker')
+  assert.equal(labels().length,1)
+  const lane=view.body.children[0].children[1]
+  assert.equal(lane.children.filter(e=>e.className==='tt-section-line').length,4)
+  const huge={...frame,span:1e9}
+  view.link(huge,{mode:'passes',width:'1 1 1 157'})
+  view.receive({transport:huge,tracks})
+  let last=0
+  for (const label of labels()) {
+    const x=parseFloat(label.style.left)*6.4
+    const width=14+(label.textContent.length-1)*7
+    assert.ok(x>=last-1e-7 && x+width<=640+1e-7)
+    last=x+width
+  }
+  assert.ok(labels().length<=17)
+})
+
+test('representable sub-millicycle spans and clipped raw detail remain usable',t=>{
+  const original = {document:global.document,requestAnimationFrame:global.requestAnimationFrame,cancelAnimationFrame:global.cancelAnimationFrame}
+  t.after(()=>Object.assign(global,original))
+  global.document={activeElement:null,createElement:tag=>new Element(tag)}
+  global.requestAnimationFrame=()=>1
+  global.cancelAnimationFrame=()=>{}
+  const view=new View(20)
+  view.axis.clientWidth=600
+  const tracks=[{id:1,start:240,cycles:[[ ['bd',0],['hh',.75],['sd',-1] ]]}]
+  const frame={session:'clock',publisher:'a',span:.0005,cycle:240.0001,bpm:128,beatsPerCycle:4,sampledAt:Date.now()}
+  view.link(frame,{mode:'passes',width:16})
+  view.receive({transport:frame,tracks})
+  view.clock=()=>frame.cycle
+  view.show(true)
+  assert.equal(view.length,.0005)
+  assert.match(view.range.textContent,/0.0005 cycles/)
+  assert.match(view.window.textContent,/Window 1\/1/)
+  const row=view.rows[0]
+  assert.match(view.cellDetail(1,row.blocks[0],240.0001),/full sampled cycle.*hh @ 0.75/)
+  assert.match(view.cellDetail(1,row.blocks[0],240.0001),/sd held/)
+  const key=(target,key)=>view.body.onkeydown({target,key,preventDefault(){},stopPropagation(){}})
+  key(row.blocks[0].el,'End')
+  assert.ok(view.selection.cycle>=view.start && view.selection.cycle<view.start+view.span)
+  const fraction={...frame,span:4.5,cycle:6.25}
+  const split=[{id:1,start:6,cycles:[[ ['bd',0],['hh',.75] ]]}]
+  view.link(fraction,{mode:'passes',width:2})
+  view.receive({transport:fraction,tracks:split})
+  view.clock=()=>fraction.cycle
+  view.paint()
+  const first=view.rows[0].blocks.find(b=>b.at===6)
+  key(first.el,'ArrowRight')
+  assert.equal(view.selection.cycle,6.5)
+  key(global.document.activeElement,'ArrowLeft')
+  assert.equal(view.selection.cycle,6)
+})
+
+test('fractional pages show the playhead and first section for standalone and Clock',t=>{
+  const original = {document:global.document,requestAnimationFrame:global.requestAnimationFrame,cancelAnimationFrame:global.cancelAnimationFrame}
+  t.after(()=>Object.assign(global,original))
+  global.document={activeElement:null,createElement:tag=>new Element(tag)}
+  global.requestAnimationFrame=()=>1
+  global.cancelAnimationFrame=()=>{}
+  for (const linked of [true,false]) for (const span of [.3,10.1]) {
+    const view=new View(span,'100')
+    view.axis.clientWidth=640
+    const edge=3*span
+    for (const cycle of [edge,edge-.000001,edge+.000001,edge+span/2,edge+.07]) {
+      const frame={session:'clock',publisher:'a',span,cycle,bpm:128,beatsPerCycle:4,sampledAt:Date.now()}
+      const tracks=[{id:1,start:Math.floor(cycle),cycles:[[]]}]
+      if (linked) view.link(frame,{mode:'passes',width:100})
+      view.receive({transport:frame,tracks})
+      view.clock=()=>cycle
+      view.show(true)
+      assert.equal(view.length,span)
+      assert.equal(view.head.hidden,false)
+      const labels=view.axis.children.filter(e=>e.className==='tt-section-marker')
+      assert.equal(labels.length,1)
+      assert.equal(labels[0].style.left,'0%')
+      assert.match(view.window.textContent,/Window 1\/1/)
+    }
+  }
+})
+
+test('grid Home restores current full range while pointer departure clears stale detail',t=>{
+  const original = {document:global.document,requestAnimationFrame:global.requestAnimationFrame,cancelAnimationFrame:global.cancelAnimationFrame}
+  t.after(()=>Object.assign(global,original))
+  global.document={activeElement:null,createElement:tag=>new Element(tag)}
+  global.requestAnimationFrame=()=>1
+  global.cancelAnimationFrame=()=>{}
+  const view=new View(160)
+  const frame={session:'native',cycle:240,bpm:128,beatsPerCycle:4,sampledAt:Date.now()}
+  const tracks=[{id:1,start:240,cycles:[[ ['bd',0] ],[]]},{id:2,start:240,cycles:[[]]}]
+  view.receive({transport:frame,tracks})
+  view.clock=()=>240
+  view.show(true)
+  view.changeZoom(.5)
+  view.paint()
+  view.pan(-1)
+  view.paint()
+  const block=view.rows[1].blocks[0]
+  block.el.focus()
+  view.body.onkeydown({target:block.el,key:'Home',preventDefault(){},stopPropagation(){}})
+  assert.equal(view.start,160)
+  assert.equal(view.span,160)
+  assert.equal(view.follow,true)
+  assert.equal(view.pin,null)
+  assert.equal(global.document.activeElement,view.rows[1].blocks.find(b=>b.at===240).el)
+  const sample=view.rows[0].blocks.find(b=>b.at===240)
+  sample.el.getBoundingClientRect=()=>({left:0,width:20})
+  view.body.onpointermove({target:sample.el,clientX:1})
+  assert.match(view.detail.textContent,/bd/)
+  view.body.onpointermove({target:view.body,clientX:1})
+  assert.match(view.detail.textContent,/d2/)
+  global.document.activeElement=null
+  view.body.onpointermove({target:sample.el,clientX:1})
+  view.body.onpointermove({target:view.body,clientX:1})
+  assert.equal(view.detail.textContent,'')
 })

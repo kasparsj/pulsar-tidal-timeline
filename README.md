@@ -1,6 +1,6 @@
 # Pulsar Tidal Timeline
 
-A standalone Pulsar bottom panel for TidalCycles. Preview absolute sample events around the playhead. In Clock Passes mode the panel follows the current display window and counts down its remaining cycles.
+Inspect the rolling TidalCycles preview on a resizable timeline in Pulsar. Zoom into individual hits or see where the preview falls within a full pass. Hatched regions have no known pattern data.
 
 **Unreleased event preview candidate** · [GPL-3.0-only](LICENSE) · [Notices](NOTICE.md) · optional `pulsar-tidal-clock` 0.2.0-rc.1 · service v1. [Changes](CHANGELOG.md)
 
@@ -22,7 +22,12 @@ For an existing composition, change only the writer in the expression, for examp
 
 The panel shows the current cycle and up to 31 future cycles, sharing a 32-cycle query budget across active rows. Unsampled regions and unsupported cycles show `?`. A dash indicates a queried rest. A hold continues an earlier event. Timing marks give onset offsets, including simultaneous layers. A label such as `bd*4` describes evenly spaced sample hits. Detail shows the original sound name and offsets. Sample indices and other controls are omitted. This is a snapshot of pattern events with current controls. It cannot establish audibility or predict future control changes.
 
-Set length accepts 0.25–512 cycles or equivalent minutes (`1.5` or `01:30`) while connected. Enter applies, Escape cancels. Minutes convert once at the current tempo. Tab to a track and use the arrow keys to inspect labels, or hover a block.
+## Navigate the preview
+
+- **Set length** accepts 0.25–512 cycles or equivalent minutes (`1.5` or `01:30`) while connected. Enter applies and Escape cancels. Set 160 cycles for a ten-section overview and enter `16` under **Sections**. Use space-separated whole numbers for unequal sections. Clear the field and press **Sections** to remove the guides.
+- **Full** restores the whole pass. **−** and **+** zoom. Browse with **‹**, **›**, a horizontal scroll or Shift and the scroll wheel. Inspecting a cell pins the view. **Follow** returns to the playhead at the current zoom. These controls never seek playback or request more events.
+- **Tab** to the grid. Use arrows to inspect cycles and tracks, **Home** to return to the current pass, and **Escape** to leave the grid. Hover or select a cell to read its sample names and timing. Identical adjacent cycles can share a block. The coverage count compares visible known cycles with all known cycles in that track's current snapshot.
+- Drag the top separator or focus it and use **Up**, **Down**, **Home** or **End** to resize. **Fit tracks** uses the available space. Scroll vertically for additional rows.
 
 **Optional Tidal Clock:** start Clock after Timeline attaches to the same GHCi. If Clock is already running, Timeline remains standalone until you stop and start Clock explicitly. When the length button reads **Clock**, use Clock’s gear to edit the set. Stop Clock to return to your own Timeline length. Neither package requires the other.
 
