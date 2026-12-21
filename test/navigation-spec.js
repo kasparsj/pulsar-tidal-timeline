@@ -62,6 +62,10 @@ spec('Preview navigation in a disposable profile', async workspace => {
     assert.match(view.detail.textContent,/d2 .*bd @ 0 .*hh @ 0/)
     key(document.activeElement,'ArrowRight')
     assert.equal(view.selection.cycle,65)
+    key(resize.handle,'Home')
+    view.rows[9].blocks.find(b=>b.kind==='sample').el.focus()
+    const scrollTop = view.body.scrollTop
+    assert(scrollTop > 0)
     const start = view.start
     const width = view.axis.clientWidth
     for (let i=0; i<3; i++) {
@@ -69,6 +73,21 @@ spec('Preview navigation in a disposable profile', async workspace => {
     }
     await new Promise(resolve => requestAnimationFrame(resolve))
     assert(Math.abs(view.start - start - 75 / width * view.span) < 1e-8)
+    assert.deepEqual(view.selection,{id:10,cycle:64})
+    assert.equal(document.activeElement.timeline.row.id,10)
+    assert.equal(view.body.scrollTop,scrollTop)
+    assert.match(view.detail.textContent,/d10 .*Cycle 64/)
+    // Pan past the selected cycle in both directions.
+    for (const direction of [1,-1.25]) {
+      view.body.dispatchEvent(new WheelEvent('wheel',{deltaX:direction*width, cancelable:true}))
+      await new Promise(resolve => requestAnimationFrame(resolve))
+      assert.equal(document.activeElement.timeline.row.id,10)
+      assert.equal(view.body.scrollTop,scrollTop)
+      assert(view.selection.cycle >= view.start && view.selection.cycle < view.start+view.span)
+      assert.equal(document.activeElement.timeline.block,
+        direction===1 ? view.rows[9].blocks[0] : view.rows[9].blocks.at(-1))
+    }
+    resize.fit.click()
     view.followButton.click()
     assert(view.follow)
     view.fullButton.click()
