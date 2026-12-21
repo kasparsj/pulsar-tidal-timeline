@@ -14,7 +14,7 @@ checks = []
 for name, root in [('tidal-timeline', Path.cwd()),
                    ('pulsar-tidal-clock', Path('../pulsar-tidal-clock').resolve())]:
     pkg = json.loads((root / 'package.json').read_bytes())
-    if pkg['name'] != name or pkg['version'] != '0.2.0-rc.1':
+    if pkg['name'] != name or pkg['version'] != '0.2.0-rc.2':
         raise ValueError(name)
     files = sorted(['package.json', *pkg['files']])
     if len(set(files)) != len(files):

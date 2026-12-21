@@ -1,6 +1,6 @@
 # Silent checks
 
-Use the [installation prerequisites](docs/installation.md), Node 24, Python 3.14 and Bash on macOS. Run from this checkout with the Clock source at [7db06bd](https://github.com/kasparsj/pulsar-tidal-clock/commit/7db06bdc2f492cea51b9bcaebea9391f6db2ce44) (the archive builder requires RC1) at `../pulsar-tidal-clock`. The isolated wrapper copies the installed tidalcycles package into temporary homes. Use a temporary path without spaces.
+Use the [installation prerequisites](docs/installation.md), Node 24, Python 3.14 and Bash on macOS. Run from this checkout with the [Clock RC2 source](https://github.com/kasparsj/pulsar-tidal-clock/tree/v0.2.0-rc.2) at `../pulsar-tidal-clock`. The isolated wrapper copies the installed tidalcycles package into temporary homes. Use a temporary path without spaces.
 
 ```bash
 set -eu

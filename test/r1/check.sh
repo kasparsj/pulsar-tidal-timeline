@@ -26,7 +26,7 @@ case "$3" in
 esac
 for name in "${names[@]}"; do
   mkdir "$base/$name"
-  archive="$name-0.2.0-rc.1.tgz"
+  archive="$name-0.2.0-rc.2.tgz"
   cp "$2/$archive" "$HOME/$archive"
   (cd "$HOME" && shasum -a 256 "$archive") > "$R1_OUT/$3-$name.archive"
   grep -Fx -f "$R1_OUT/$3-$name.archive" "$2/SHA256SUMS"

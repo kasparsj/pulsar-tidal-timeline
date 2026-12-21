@@ -34,7 +34,7 @@ spec('Current local archives '+mode,async workspace=>{
   const activate=async name=>{
     const pkg=atom.packages.loadPackage(packages+name)
     assert.equal(pkg.path,packages+name)
-    assert.equal(pkg.metadata.version,'0.2.0-rc.1')
+    assert.equal(pkg.metadata.version,'0.2.0-rc.2')
     await atom.packages.activatePackage(name)
     console.log('ACTIVE',name,pkg.metadata.version,process.pid)
     return pkg.mainModule

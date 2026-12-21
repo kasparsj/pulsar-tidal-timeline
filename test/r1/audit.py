@@ -17,7 +17,7 @@ def require(ok, label):
 
 require(len(checks) == 2, 'archive count')
 for name in (timeline, clock):
-    file = archives / f'{name}-0.2.0-rc.1.tgz'
+    file = archives / f'{name}-0.2.0-rc.2.tgz'
     digest = hashlib.sha256(file.read_bytes()).hexdigest()
     require(f'{digest}  {file.name}' in checks, name)
     with tarfile.open(file) as tar:
@@ -37,7 +37,7 @@ for name in (timeline, clock):
 for mode, order in [('alone', [timeline]), ('first', [timeline, clock]), ('last', [clock, timeline])]:
     log = (runs / f'{mode}.log').read_text()
     require(re.search(r'1 test, 1 assertion, 0 failures, 0 skipped', log), mode)
-    require(re.findall(r'^ACTIVE (\S+) 0\.2\.0-rc\.1 \d+$', log, re.M) == order, 'activation order')
+    require(re.findall(r'^ACTIVE (\S+) 0\.2\.0-rc\.2 \d+$', log, re.M) == order, 'activation order')
     require('three rows' in log and 'untouched Tidal paths' in log, mode)
     if mode != 'alone':
         require('same interpreter, publisher, span, Stop, native fallback' in log, 'service')
