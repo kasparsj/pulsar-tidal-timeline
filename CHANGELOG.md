@@ -1,3 +1,7 @@
+# 0.2.0-rc.3 · Observed clip history
+
+Pan back within the current pass to inspect up to 512 previous cycles. Underlined clips show the last observed samples and rests, including live edits. Skipped forecasts stay unknown. Hush clears the current preview while earlier observations remain visible. Timeline makes no additional Tidal queries. Isolated rehearsal only.
+
 # 0.2.0-rc.2 · Event preview
 
 Evaluate `t1`–`t16` to see sample names, onset offsets, holds and rests on the existing stream. The rolling preview shares 32 cycles across tracks. Zoom, Follow and section guides change the view while playback continues. The [first run](README.md) includes current silent Pulsar captures. Isolated use only.

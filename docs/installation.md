@@ -49,21 +49,21 @@ isolated() {
 
 Return to [the first track](../README.md#from-boot-to-your-first-track) for the ppm command. Check that ppm installed into `$ATOM_HOME/packages/tidal-timeline`. Before booting, confirm the test window uses this temporary boot and GHCi, SuperDirt autostart, OSC evaluation and highlighting are disabled, and no separate OSC senders are running. Never boot everyday routing here.
 
-## RC2 archives instead of ppm
+## RC3 archives instead of ppm
 
-Download `tidal-timeline-0.2.0-rc.2.tgz` and `SHA256SUMS` from [Timeline RC2](https://github.com/kasparsj/pulsar-tidal-timeline/releases/tag/v0.2.0-rc.2). Keep them together in their own folder. In the disposable shell above, change directory to that folder and run the following. Stop if verification fails. The same commands work with [local builds](https://github.com/kasparsj/pulsar-tidal-timeline/blob/main/DEVELOPMENT.md).
+Download `tidal-timeline-0.2.0-rc.3.tgz` and `SHA256SUMS` from [Timeline RC3](https://github.com/kasparsj/pulsar-tidal-timeline/releases/tag/v0.2.0-rc.3). Keep them together in their own folder. In the disposable shell above, change directory to that folder and run the following. Stop if verification fails. The same commands work with [local builds](https://github.com/kasparsj/pulsar-tidal-timeline/blob/main/DEVELOPMENT.md).
 
 ```bash
 shasum -a 256 -c SHA256SUMS
 unpack() {
   mkdir "$packages/$1"
-  tar -xzf "$1-0.2.0-rc.2.tgz" --strip-components 1 -C "$packages/$1"
+  tar -xzf "$1-$2.tgz" --strip-components 1 -C "$packages/$1"
 }
-unpack tidal-timeline
+unpack tidal-timeline 0.2.0-rc.3
 cd "$profile"
 ```
 
-For optional [Clock RC2](https://github.com/kasparsj/pulsar-tidal-clock/releases/tag/v0.2.0-rc.2), download its package and checksum in a separate folder. Change to that folder, run `shasum -a 256 -c SHA256SUMS`, then `unpack pulsar-tidal-clock` and `cd "$profile"`. Return to [step 2](../README.md#from-boot-to-your-first-track) to launch with `isolated`.
+For optional [Clock RC2](https://github.com/kasparsj/pulsar-tidal-clock/releases/tag/v0.2.0-rc.2), download its package and checksum in a separate folder. Change to that folder, run `shasum -a 256 -c SHA256SUMS`, then `unpack pulsar-tidal-clock 0.2.0-rc.2` and `cd "$profile"`. Return to [step 2](../README.md#from-boot-to-your-first-track) to launch with `isolated`.
 
 ## During the session
 
