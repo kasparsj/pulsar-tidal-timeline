@@ -47,6 +47,7 @@ t3 $ s "<hh*4 ~>"
 ## Read and explore
 
 - **—** means a queried rest. **?** or hatching means unknown. **hold** continues an earlier event. Hover or select a block for sample names and onset offsets within the cycle. Hits can coincide. Identical cycles may share a block.
+- Underlined clips show the last sample taken while that cycle was current, including edits and queried rests. Pan back within the current pass to inspect up to 512 previous cycles. Skipped cycles stay hatched even if they appeared in a preview. This is a history of sampled controls, not an audio recording. A rewind, pass change, length change, expired feed or new session clears history.
 - The preview starts with the current cycle. One track can show up to 31 cycles ahead. Three tracks get up to ten cycles each from the shared 32-cycle budget. The known count compares visible cycles with all sampled, known cycles on that track. Controls can change after sampling. Sample indices and other controls are omitted.
 - To match the top image, keep the default 20 cycles, type `4` beside **Sections**, click **Sections**, then **+**. Try **−** to zoom out or **Full** for the whole pass. A longer view won’t fetch more events.
 - Use **‹** and **›**, horizontal scrolling or Shift + wheel to browse. Selecting a cell pins the view. **Follow** brings back the playhead at your zoom. Tab to the grid, use arrows to inspect, Home for the current pass and Escape to leave.
@@ -56,7 +57,7 @@ For a longer set, click **Set length** while connected. Choose **Cycles** (0.25�
 
 ## If tracks disappear
 
-Check **Diagnostics** and the Tidal console. An ordinary writer such as `d1`, hush, a transition or a changed global transform can clear **all** rows. Missing rows don’t mean silence. Once the normal transform is back, evaluate only the helpers you want to play again. For failed attachment, correct the boot or version issue and start a fresh GHCi. [Troubleshooting and removal](docs/troubleshooting.md)
+Check **Diagnostics** and the Tidal console. An ordinary writer such as `d1`, hush, a transition or a changed global transform can clear **all** previews. Earlier observations remain until history clears. Missing rows don’t mean silence. Once the normal transform is back, evaluate only the helpers you want to play again. For failed attachment, correct the boot or version issue and start a fresh GHCi. [Troubleshooting and removal](docs/troubleshooting.md)
 
 Auto-Start defaults to off. Enabling it checks this session and future boots once per interpreter. **Disable Auto-Start** leaves the current publisher running. Hiding the panel does too. Evaluate `timelineStop` or `timelineRestart` to stop or resume publishing without changing playback.
 

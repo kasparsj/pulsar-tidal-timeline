@@ -98,6 +98,27 @@ spec('Preview navigation in a disposable profile', async workspace => {
     assert.equal(saved.length,160)
     assert.equal(saved.localWidths,'16')
     assert.equal(saved.resize.mode,'fit')
+    const publish = (cycle,cycles) => {
+      const sampledAt = Date.now()
+      view.receive({transport:{cycle,bpm:120,beatsPerCycle:4,sampledAt,session:'history'},
+        tracks:[{id:1,start:cycle,cycles}],tracksSampledAt:sampledAt,tracksSequence:cycle})
+    }
+    publish(13,[[['bd',0]],[],[['hh',0]]])
+    publish(14,[[],[['sd',0]]])
+    publish(16,[[['cp',0]]])
+    view.zoom=4
+    view.pin=17
+    view.follow=false
+    view.paint()
+    view.pan(-1)
+    view.paint()
+    const observed = view.body.querySelectorAll('.tt-observed')
+    assert.equal(observed.length,2)
+    assert.equal(getComputedStyle(observed[0]).borderBottomWidth,'3px')
+    assert(observed[1].classList.contains('tt-rest'))
+    assert(view.body.querySelector('.tt-unknown'))
+    observed[0].focus()
+    assert.match(view.detail.textContent,/Observed.*bd/)
     view.receive({transport:null, tracks:[]})
     assert.equal(view.body.childElementCount,0)
     assert.equal(view.detail.textContent,'')

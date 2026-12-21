@@ -129,7 +129,7 @@ test('publisher replacement resets absolute pins and discards previous transport
   const view=new View(20)
   const frame={session:'clock',publisher:'a',span:160,cycle:240,bpm:128,beatsPerCycle:4,sampledAt:Date.now()}
   const settings={mode:'passes',width:16}
-  const receive=transport=>view.receive({transport,tracks:[]})
+  const receive=transport=>view.receive({transport,tracks:[],tracksSequence:null})
   view.link(frame,settings)
   receive(frame)
   view.show(true)
@@ -170,7 +170,7 @@ test('large absolute ranges preserve density, coverage and keyboard endpoints',t
   const tracks=[{id:1,start:999999997,cycles:[[ ['bd',0] ],[],null]}]
   const frame={session:'clock',publisher:'a',span:1e9,cycle:999999998,bpm:128,beatsPerCycle:4,sampledAt:Date.now()}
   view.link(frame,{mode:'passes',width:16})
-  view.receive({transport:frame,tracks})
+  view.receive({transport:frame,tracks,tracksSequence:1,tracksSampledAt:frame.sampledAt})
   view.clock=()=>frame.cycle
   view.show(true)
   const find=(element,cls)=>[...(element.className?.split(' ').includes(cls)?[element]:[]),...element.children.flatMap(child=>find(child,cls))]
@@ -205,7 +205,7 @@ test('section label spacing is bounded while nearby section lines remain',t=>{
   const frame={session:'clock',publisher:'a',span:160,cycle:0,bpm:128,beatsPerCycle:4,sampledAt:Date.now()}
   const tracks=[{id:1,start:0,cycles:[[]]}]
   view.link(frame,{mode:'passes',width:'1 1 1 157'})
-  view.receive({transport:frame,tracks})
+  view.receive({transport:frame,tracks,tracksSequence:1,tracksSampledAt:frame.sampledAt})
   view.clock=()=>0
   view.show(true)
   const labels=()=>view.axis.children.filter(e=>e.className==='tt-section-marker')
@@ -214,7 +214,7 @@ test('section label spacing is bounded while nearby section lines remain',t=>{
   assert.equal(lane.children.filter(e=>e.className==='tt-section-line').length,4)
   const huge={...frame,span:1e9}
   view.link(huge,{mode:'passes',width:'1 1 1 157'})
-  view.receive({transport:huge,tracks})
+  view.receive({transport:huge,tracks,tracksSequence:2,tracksSampledAt:huge.sampledAt})
   let last=0
   for (const label of labels()) {
     const x=parseFloat(label.style.left)*6.4
@@ -236,7 +236,7 @@ test('representable sub-millicycle spans and clipped raw detail remain usable',t
   const tracks=[{id:1,start:240,cycles:[[ ['bd',0],['hh',.75],['sd',-1] ]]}]
   const frame={session:'clock',publisher:'a',span:.0005,cycle:240.0001,bpm:128,beatsPerCycle:4,sampledAt:Date.now()}
   view.link(frame,{mode:'passes',width:16})
-  view.receive({transport:frame,tracks})
+  view.receive({transport:frame,tracks,tracksSequence:1,tracksSampledAt:frame.sampledAt})
   view.clock=()=>frame.cycle
   view.show(true)
   assert.equal(view.length,.0005)
@@ -251,7 +251,7 @@ test('representable sub-millicycle spans and clipped raw detail remain usable',t
   const fraction={...frame,span:4.5,cycle:6.25}
   const split=[{id:1,start:6,cycles:[[ ['bd',0],['hh',.75] ]]}]
   view.link(fraction,{mode:'passes',width:2})
-  view.receive({transport:fraction,tracks:split})
+  view.receive({transport:fraction,tracks:split,tracksSequence:2,tracksSampledAt:fraction.sampledAt})
   view.clock=()=>fraction.cycle
   view.paint()
   const first=view.rows[0].blocks.find(b=>b.at===6)
@@ -270,12 +270,13 @@ test('fractional pages show the playhead and first section for standalone and Cl
   for (const linked of [true,false]) for (const span of [.3,10.1]) {
     const view=new View(span,'100')
     view.axis.clientWidth=640
+    let sequence=0
     const edge=3*span
     for (const cycle of [edge,edge-.000001,edge+.000001,edge+span/2,edge+.07]) {
       const frame={session:'clock',publisher:'a',span,cycle,bpm:128,beatsPerCycle:4,sampledAt:Date.now()}
       const tracks=[{id:1,start:Math.floor(cycle),cycles:[[]]}]
       if (linked) view.link(frame,{mode:'passes',width:100})
-      view.receive({transport:frame,tracks})
+      view.receive({transport:frame,tracks,tracksSequence:++sequence,tracksSampledAt:frame.sampledAt})
       view.clock=()=>cycle
       view.show(true)
       assert.equal(view.length,span)
@@ -297,7 +298,7 @@ test('grid Home restores current full range while pointer departure clears stale
   const view=new View(160)
   const frame={session:'native',cycle:240,bpm:128,beatsPerCycle:4,sampledAt:Date.now()}
   const tracks=[{id:1,start:240,cycles:[[ ['bd',0] ],[]]},{id:2,start:240,cycles:[[]]}]
-  view.receive({transport:frame,tracks})
+  view.receive({transport:frame,tracks,tracksSequence:1,tracksSampledAt:frame.sampledAt})
   view.clock=()=>240
   view.show(true)
   view.changeZoom(.5)
