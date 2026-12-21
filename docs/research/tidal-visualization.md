@@ -33,6 +33,23 @@ These are historical synthetic observations on Darwin arm64. The synchronization
 | Isolated worker, 16 lanes over 160 cycles | Three trials received the first cycle in 1.9–2.5 ms and all cycles in 70–74 ms. No cycle mismatches in the compared fields. | The two processes used the same limited vocabulary. Timing excludes live capture, validation, painting and concurrent playback. |
 | Query partition sensitivity | A pattern branching on query width returned 320 onsets for whole cycles and 640 for smaller slices. | Reproducing the function alone may still be insufficient. The state and query intervals matter. |
 
+## Reproduce the pattern checks
+
+From the repository root, with Tidal and tidal-core visible to GHC, run the [standalone checks](../../test/research/Forecast.hs).
+
+```sh
+runghc test/research/Forecast.hs
+```
+
+The program prints six PASS lines and exits unsuccessfully on a failed assertion. It constructs synthetic patterns in memory without starting a stream or loading a boot script. Tested with GHC 9.6.7 and both Tidal/core pairs 1.10.1/1.10.1 and 1.10.3/1.10.2.
+
+- Compare the first 240 events of two patterns, then query cycle 80 to see the captured rates diverge.
+- Query the same 160 cycles as whole cycles and as 40 equal slices per cycle. The regular rhythm preserves its onsets. The pattern that inspects the requested interval changes its rhythm.
+- Rotate a pattern by an eighth of a cycle and compare absolute onset times.
+- Carry control state across queries, then reset it at each cycle and count the changed values.
+
+These checks exercise Tidal query semantics. They do not measure worker throughput, emulate actual clock ticks or verify which pattern a live stream accepted.
+
 ## Conditions for another prototype
 
 Use separate labels for a written score, a current query, scheduled history and a forecast. A safe producer would need to capture a supported definition once, bind it to the accepted write, and make unsupported regions unknown. Avoid a second query of future material on the playback heap.
