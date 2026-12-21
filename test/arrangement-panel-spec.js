@@ -53,10 +53,31 @@ spec('Arrangement panel supports unequal phrases, local transport and keyboard i
     assert(a.seekButton.disabled)
     assert.equal(panel.reader.detailRows[0].hits.querySelectorAll('.written').length,1)
     assert.equal(panel.reader.detailRows[0].hits.querySelectorAll('.played').length,1)
+    assert.equal(panel.anchorSelect.value,'')
+    assert(!panel.dot.hidden)
+    panel.anchorSelect.value='1'
+    panel.anchorSelect.onchange()
+    assert.deepEqual(sent.at(-1),[20,35])
+    frame[4]=true
+    panel.receive(frame,score,{local:8.2,min:7,max:11})
+    assert.equal(panel.anchorSelect.value,'1')
+    frame[3]=[21,35]
+    panel.receive(frame,score,{local:8.2,min:7,max:11})
+    assert.equal(panel.anchorSelect.value,'')
+    frame[3]=[20,35]
+    frame[4]=false
+    panel.receive(frame,score,{local:8.2,min:7,max:11})
+    assert.equal(panel.anchorSelect.value,'')
+    panel.anchorSelect.value='1'
+    panel.anchorSelect.onchange()
+    assert.deepEqual(sent.slice(-2),[[20,35],[20,35]])
     frame[5][0][4]=[-1,-1,true]
+    frame[5][1][4]=[-1,-1,false]
     panel.receive(frame,score,{local:19,min:0,max:19})
     assert.equal(panel.reader.detailRows[0].position.textContent,'Stopped')
     assert(!panel.reader.detailRows[0].position.classList.contains('protected'))
+    assert(panel.dot.hidden)
+    assert.equal(panel.anchorSelect.value,'')
     panel.receive(null)
     assert(a.element.hidden && panel.details.hidden && panel.source.hidden)
     assert.equal(panel.element.lastChild,view.element)
