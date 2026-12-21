@@ -30,7 +30,13 @@ test('attachment gates package and language identities',()=>{
     .replace('1.10.1-51f917de','1.10.2-ae81ecd8'))
   checkEnvironment(valid.replace('tdl-1.10.1','tdl-2.0.0').replace('tdl-cr-1.10.1','tdl-cr-1.11.0'))
   checkEnvironment(valid.replace('import Prelude -- implicit','tidal> import Prelude'))
+  const loaded=valid.replace('import Prelude -- implicit','tidal> :module +*Score -- added automatically')
+  assert.equal(checkEnvironment(loaded).modulePrelude,true)
   for(const bad of [
+    loaded.replace('+*Score','+Score'),
+    loaded.replace(':module','not :module'),
+    loaded+'import Prelude hiding (id)\n',
+    valid.replace('import Prelude -- implicit',''),
     valid.replace('tdl-1.10.1','tdl-1.9.99'),
     valid.replace('tdl-cr-1.10.1','tdl-cr-1.10.0'),
     valid.replace('tdl-cr-1.10.1','tdl-cr-1.10.0.10'),
@@ -80,6 +86,32 @@ async function fixture(t,body) {
     fs.rmSync(parent,{recursive:true,force:true})
   }
 }
+test('attachment preserves an interpreted module and its implicit Prelude',async t=>{
+  await fixture(t,async({run,parent,logs})=>{
+    fs.writeFileSync(path.join(parent,'Score.hs'),'module Score where\nscore = 42 :: Int\n')
+    await run([':load Score.hs','import Sound.Tidal.Context',
+      'tidal <- startStream (defaultConfig {cCtrlListen=False,cEnableLink=False,cVerbose=False}) []'])
+    const launch=await attach(current())
+    const session=await selection(launch)
+    const out=await run(['proof <- tidalStreamWitnessV1 tidal','saved <- print (score,proof)',':show imports'])
+    assert.ok(out.includes('(42,"'+session+'")'),logs())
+    assert.match(out,/:module \+\*Score/)
+    assert.doesNotMatch(out,/import Prelude\b/)
+    assert.equal(launch.stderrObserved,false,logs())
+  })
+})
+
+test('a loaded module cannot replace Prelude id during attachment',async t=>{
+  await fixture(t,async({run,parent,added})=>{
+    fs.writeFileSync(path.join(parent,'Score.hs'),'module Score where\nimport Prelude hiding (id)\nid = 42 :: Int\n')
+    await run([':load Score.hs','import Sound.Tidal.Context',
+      'tidal <- startStream (defaultConfig {cCtrlListen=False,cEnableLink=False,cVerbose=False}) []'])
+    await assert.rejects(attach(current()),/Prelude|binding collision/)
+    assert.ok(added().every(n=>!fs.existsSync(path.join(n,'selection'))))
+    assert.match(await run(['saved <- print id']),/\b42\b/)
+  })
+})
+
 test('real GHCi attaches once, pins the selection, and honors stop',async t=>{
   await fixture(t,async({run,logs})=>{
     await run(['tidal <- startStream (defaultConfig {cCtrlListen=False,cEnableLink=False,cVerbose=False}) []',
