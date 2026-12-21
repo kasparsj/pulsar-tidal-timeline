@@ -10,7 +10,7 @@ See where the kick, snare and hats land against the moving playhead in Pulsar. T
 
 **Isolated rehearsal only.** Use a disposable Pulsar profile with a silent boot, no targets and Link off. Timeline keeps your boot’s routing. Evaluating a pattern really replaces music on that stream. Timing remains [unqualified for live use](docs/musical-boot.md).
 
-You need working **tidalcycles 4.3.0** in Pulsar 1.133.1 on Apple silicon macOS. Use the default interpreter with **GHCi 9.6.7**, directly or under one verified supervisor, and a stream named `tidal`. Both Tidal and tidal-core must be **1.10.1** with IDs `tdl-1.10.1-77a62669` and `tdl-cr-1.10.1-51f917de`. Keep GHC2021, OverloadedStrings and the full Prelude. The standalone listener is unsupported.
+You need working **tidalcycles 4.3.0** in Pulsar 1.133.1 on Apple silicon macOS. Use the default interpreter with **GHCi 9.6.7**, directly or under one verified supervisor, and a stream named `tidal`. Both Tidal and tidal-core must be **1.10.1 or later**. Keep GHC2021, OverloadedStrings and the full Prelude. The standalone listener is unsupported.
 
 [RC3](https://github.com/kasparsj/pulsar-tidal-timeline/releases/tag/v0.2.0-rc.3) keeps observed clips visible as the preview moves forward.
 

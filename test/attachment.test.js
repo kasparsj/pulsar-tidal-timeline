@@ -25,9 +25,18 @@ import Prelude -- implicit
 `
 test('attachment gates package and language identities',()=>{
   checkEnvironment(valid)
+  checkEnvironment(valid.replace('77a62669','other'))
+  checkEnvironment(valid.replace('1.10.1-77a62669','1.10.3-8cd927fe')
+    .replace('1.10.1-51f917de','1.10.2-ae81ecd8'))
+  checkEnvironment(valid.replace('tdl-1.10.1','tdl-2.0.0').replace('tdl-cr-1.10.1','tdl-cr-1.11.0'))
   checkEnvironment(valid.replace('import Prelude -- implicit','tidal> import Prelude'))
   for(const bad of [
-    valid.replace('77a62669','other'),
+    valid.replace('tdl-1.10.1','tdl-1.9.99'),
+    valid.replace('tdl-cr-1.10.1','tdl-cr-1.10.0'),
+    valid.replace('tdl-cr-1.10.1','tdl-cr-1.10.0.10'),
+    valid.replace('tdl-cr-1.10.1','tdl-cr-1.bad.1'),
+    valid.replace('tdl-cr-','tdl-'),
+    valid.replace('-package-id tdl-cr-1.10.1-51f917de',''),
     valid+'-package-id tdl-1.9.5-other\n',
     valid.replace('-XOverloadedStrings','-XGADTs'),
     valid.replace('GHC2021','Haskell2010'),
@@ -61,7 +70,7 @@ async function fixture(t,body) {
     throw Error('GHCi marker timeout: '+stdout+'\n'+stderr)
   }
   try{
-    await run([':set -package tidal-core',':set -XOverloadedStrings','import Sound.Tidal.Context'])
+    await run([':set -XOverloadedStrings','import Sound.Tidal.Context'])
     await body({run,ghci,child,parent,added,logs:()=>stdout+'\n'+stderr})
   } finally{
     delete global.atom
