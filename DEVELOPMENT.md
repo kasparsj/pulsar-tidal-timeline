@@ -16,3 +16,7 @@ python3 test/r1/audit.py "$out/build" "$out/check"
 ```
 
 The archive checks run Timeline alone and with Clock in both activation orders. Use the resulting archives in `$out/build` for [isolated installation](docs/installation.md). Keep logs, session data and captures private. These checks do not qualify live timing.
+
+## Research
+
+[What Timeline can know about a rhythm](docs/research/tidal-visualization.md) covers writer capture, scheduling, forecast experiments and the remaining playback checks.
