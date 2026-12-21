@@ -1,0 +1,74 @@
+.tidal-arrangement {
+  color: #dadde5;
+  background: #21242b;
+  font: 13px/1.3 -apple-system, sans-serif;
+  [hidden] { display: none !important; }
+  .ar-score, .ar-details { padding: 6px 12px; }
+  .ar-heading, .ar-tools, .ar-footer {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 5px;
+  }
+  .ar-live, .ar-range { margin-left: auto; color: #a4d9c6; font-variant-numeric: tabular-nums; }
+  .ar-tools { padding-block: 4px; }
+  .ar-scroll { overflow: auto; resize: vertical; border-block: 1px solid #49515d; background: #191d23; }
+  .ar-lane, .ar-ruler { display: grid; grid-template-columns: minmax(80px, 13%) 1fr; min-height: 24px; }
+  .ar-ruler { position: sticky; top: 0; z-index: 3; background: #2b3038; }
+  .ar-track, .ar-axis { position: relative; overflow: hidden; min-width: 0; }
+  .ar-label { padding: 4px; text-overflow: ellipsis; white-space: nowrap; overflow: hidden; }
+  .ar-span {
+    position: absolute;
+    top: 2px;
+    bottom: 2px;
+    line-height: 18px;
+    padding: 0 3px;
+    font-size: 11px;
+    color: #18212b;
+    background: var(--tone);
+    border: 1px solid #191d23;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    border-radius: 2px;
+  }
+  .ar-rest { opacity: .48; }
+  .ar-unknown { color: #e2e8ee; background: repeating-linear-gradient(45deg,#393f49,#393f49 4px,#30353d 4px,#30353d 8px); }
+  .ar-picked, .ar-span:focus { outline: 2px solid #ffd489; outline-offset: -2px; z-index: 1; }
+  .ar-cursor { position: absolute; width: 2px; inset-block: 0; background: #fff; pointer-events: none; z-index: 2; }
+  .ar-tick { position: absolute; padding-left: 3px; border-left: 1px solid #555e68; height: 100%; font-size: 11px; }
+  .ar-cues { position: relative; margin-left: max(80px,13%); height: 24px; overflow: hidden; }
+  .ar-cue { position: absolute; font-size: 11px; border-left: 2px solid #ffd489; padding-left: 3px; white-space: nowrap; }
+  .ar-footer { padding-block: 4px; }
+  .ar-selection { flex: 1 1 220px; overflow-wrap: anywhere; }
+  .ar-occurrences { display: flex; gap: 3px; max-width: 180px; overflow-x: auto; }
+  .ar-source { margin: 0 12px 4px; white-space: pre-wrap; max-height: 80px; overflow: auto; }
+  .ar-details { border-top: 1px solid #49515d; }
+  .ar-details summary { cursor: pointer; color: #c1cbd9; }
+  .ar-detail-title { margin-block: 5px; font-size: 12px; }
+  .ar-detail-content { display: grid; grid-template-columns: minmax(0,1fr) minmax(100px,20%); gap: 8px; max-height: 34vh; overflow-y: auto; }
+  .ar-hit-grid { display: grid; grid-template-columns: minmax(70px,16%) minmax(75px,40%) minmax(95px,1fr); align-content: start; gap: 3px; }
+  .ar-detail-name, .ar-position { font-size: 11px; overflow-wrap: anywhere; }
+  .ar-position.protected { color: #e9c994; }
+  .ar-column { font-size: 11px; }
+  .ar-hits {
+    height: 20px;
+    position: relative;
+    background: repeating-linear-gradient(90deg,#181c21 0,#181c21 calc(25% - 1px),#49515d calc(25% - 1px),#49515d 25%);
+  }
+  .ar-hits .written, .ar-hits .played { position: absolute; width: 6px; height: 6px; border-radius: 50%; transform: translateX(-50%); }
+  .ar-hits .written { top: 1px; border: 1px solid #79d4b1; }
+  .ar-hits .played { bottom: 1px; background: #79d4b1; }
+  .ar-phase { position: absolute; inset-block: 0; width: 1px; background: #fff; }
+  .ar-controls { display: flex; flex-direction: column; gap: 3px; align-items: stretch; }
+  .ar-pad { position: relative; width: 100%; min-height: 70px; aspect-ratio: 1; max-height: 110px; background: #181c21; border: 1px solid #49515d; touch-action: none; }
+  .ar-anchor, .ar-dot { position: absolute; border-radius: 50%; transform: translate(-50%,50%); width: 5px; height: 5px; background: #9dacbd; }
+  .ar-dot { width: 9px; height: 9px; background: #79d4b1; border: 1px solid #fff; }
+  .ar-control-values { font-size: 11px; max-height: 70px; overflow: auto; color: #c1cbd9; }
+  @media(max-width: 680px) {
+    .ar-detail-content { grid-template-columns: minmax(0,1fr); }
+    .ar-controls { flex-direction: row; align-items: center; flex-wrap: wrap; }
+    .ar-pad { width: 100px; }
+    .ar-controls .input-number { max-width: 70px; }
+  }
+}
