@@ -25,7 +25,11 @@
     "docs/combined-dark.png",
     "docs/combined-light.png",
     "lib/association.js",
-    "haskell/Timeline.ghci"
+    "haskell/Timeline.ghci",
+    "lib/arrangement-reader.js",
+    "lib/arrangement-panel.js",
+    "styles/arrangement.less",
+    "docs/arrangement.md"
   ],
   "private": true,
   "description": "Pattern time for your current Tidal interpreter",

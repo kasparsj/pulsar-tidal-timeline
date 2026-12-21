@@ -25,6 +25,9 @@ import Prelude -- implicit
 `
 test('attachment gates package and language identities',()=>{
   checkEnvironment(valid)
+  const currentPair=valid.replace('tdl-1.10.1-77a62669','tdl-1.10.3-8cd927fe').replace('tdl-cr-1.10.1-51f917de','tdl-cr-1.10.2-ae81ecd8')
+  assert.match(checkEnvironment(currentPair),/1.10.3/)
+  assert.throws(()=>checkEnvironment(valid.replace('tdl-1.10.1-77a62669','tdl-1.10.3-8cd927fe')))
   checkEnvironment(valid.replace('import Prelude -- implicit','tidal> import Prelude'))
   for(const bad of [
     valid.replace('77a62669','other'),
@@ -61,7 +64,7 @@ async function fixture(t,body) {
     throw Error('GHCi marker timeout: '+stdout+'\n'+stderr)
   }
   try{
-    await run([':set -package tidal-core',':set -XOverloadedStrings','import Sound.Tidal.Context'])
+    await run([':set -XOverloadedStrings','import Sound.Tidal.Context'])
     await body({run,ghci,child,parent,added,logs:()=>stdout+'\n'+stderr})
   } finally{
     delete global.atom
@@ -284,5 +287,19 @@ for(const phase of ['queued before execution','after provisional witness']) test
       ghci.removeListener('stdout',observe)
       association.dispose()
     }
+  })
+})
+
+test('registered attachment discovers preloaded arrangement hook after acceptance',async t=>{
+  await fixture(t,async({run,logs})=>{
+    await run([
+      'tidal <- startStream (defaultConfig {cCtrlListen=False,cEnableLink=False,cVerbose=False}) []',
+      'import qualified System.Directory as FixtureArrangement',
+      'let startTimelineArrangementV1 _ dir = FixtureArrangement.doesFileExist (dir ++ "/accepted") >>= print'
+    ])
+    const launch=await attach({...current(),arrangement:true})
+    assert(await selection(launch))
+    await run(['pure ()'])
+    assert.match(logs(),/\bTrue\b/)
   })
 })

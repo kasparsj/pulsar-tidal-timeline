@@ -37,3 +37,5 @@ Auto-Start is a local candidate for isolated use. It requires the supported GHCi
 R1's separate standalone packet test recorded 6/17 late packets at seven beats per cycle and 0.32 s latency.
 
 Phase 6 was accepted for isolated use with limitations. Formal timing qualification remains **inconclusive**. The dense CPU budget was exceeded and late events occurred during tempo changes. Phase 7's standalone seven-beat, 0.32 s packet check had 5/17 late packets. One earlier standalone default-settings listening run sounded correct to the owner. Restoration failed in that window and passed a separate silent recheck. The new attachment workflow has restricted silent verification only, with no live clearance.
+
+For a composition-defined score grid and live written/performed comparison, see [Arrangement integration](docs/arrangement.md).
