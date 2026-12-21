@@ -1,6 +1,11 @@
 # Isolated installation
 
-Supported local target: Darwin arm64, Pulsar 1.133.1, tidalcycles 4.3.0 default interpreter, GHCi 9.6.7 (direct or through a verified immediate supervisor) and the verified Tidal and tidal-core 1.10.1 package IDs `tdl-1.10.1-77a62669` and `tdl-cr-1.10.1-51f917de`. The interpreter must expose a normal GHC2021 + OverloadedStrings context with the full Prelude in scope. Use the existing GHC environment. The host's `ghc-pkg` alone may report another version.
+Supported local target: Darwin arm64, Pulsar 1.133.1, tidalcycles 4.3.0 default interpreter, GHCi 9.6.7 (direct or through a verified immediate supervisor) and one of the following verified Tidal and tidal-core package pairs.
+
+- Tidal 1.10.1 and tidal-core 1.10.1, `tdl-1.10.1-77a62669` and `tdl-cr-1.10.1-51f917de`.
+- Tidal 1.10.3 and tidal-core 1.10.2, `tdl-1.10.3-8cd927fe` and `tdl-cr-1.10.2-ae81ecd8`.
+
+The interpreter must expose a normal GHC2021 + OverloadedStrings context with the full Prelude in scope. Use the existing GHC environment. The host's `ghc-pkg` alone may report another version. Do not mix package IDs across pairs. The selected environment must expose both packages without an additional `:set -package tidal-core` command, which can load an ambiguous second core module in a host with multiple versions.
 
 Use a **disposable** home, package tree and config. Do not boot your everyday routing during testing. From the directory containing local archives and SHA256SUMS, in Bash:
 
@@ -29,7 +34,6 @@ isolated
 1. Check that the copied tidalcycles 4.3.0 uses its default interpreter. In disposable settings only, use the direct GHCi 9.6.7 and an ordinary silent boot script you have reviewed. Disable SuperDirt autostart, OSC evaluation, event highlighting, control listening, external Link and separate OSC senders. Use no target addresses. A minimal independent test boot is:
 
    ```haskell
-   :set -package tidal-core
    :set -XOverloadedStrings
    import Sound.Tidal.Context
    tidal <- startStream (defaultConfig {cCtrlListen=False,cEnableLink=False,cVerbose=False}) []

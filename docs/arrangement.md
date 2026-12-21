@@ -37,7 +37,7 @@ A row is `[id,windows,writtenHits,performedHits,[scheduled,effective,held],statu
 
 Every lane is checked at the mapped transport position. Repeated scores without a loop use modulo score length. Explicit loops are allowed only for repeating scores and must match a window in every lane. The displayed position is origin plus transport modulo loop width. The written grid remains complete.
 
-A generation must change when any descriptor, anchor, row status, window, run or loop changes, including an otherwise identical restart of the installed score. Frames must be older than one second, with no future timestamps. Frame sizes, lane and span counts and string lengths are bounded.
+A generation must change when any descriptor, anchor, row status, window, run or loop changes, including an otherwise identical restart of the installed score. Frames must be less than one second old, with no future timestamps. Frame sizes, lane and span counts and string lengths are bounded.
 
 ## Commands
 
