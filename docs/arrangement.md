@@ -33,7 +33,7 @@ Publish UTF-8 JSON atomically to `arrangement.json` in the accepted launch direc
 
 The descriptor is `[title,length,repeating,laneNames,controlLabels]`. Lane IDs are one-based integers in order. The first two controls are labeled X and Y. Each anchor is `[name,x,y]` with a distinct integer MIDI coordinate pair.
 
-A row is `[id,windows,writtenHits,performedHits,[scheduled,effective,held],status]`. Windows are ordered disjoint half-open integer intervals `[start,end,band]`. Scheduled runs `[start,end,anchorIndex]` exactly tile each declared window. Both hit arrays report fractions within the current cycle. Anchor indices are zero-based, with -1 for no active anchor. Status is score, override or off. Off rows have no performed hits or active anchors. An effective anchor may differ from its scheduled anchor during XY control.
+A row is `[id,windows,writtenHits,performedHits,[scheduled,effective,held],status]`. Windows are ordered disjoint half-open integer intervals `[start,end,band]`. Scheduled runs `[start,end,anchorIndex]` exactly tile each declared window. Both hit arrays report fractions within the current cycle. Anchor indices are zero-based, with -1 for no active anchor. Status is score, override or off. Outside a lane’s scheduled windows neither written nor performed hits may occur. Off rows may retain written hits inside their authored windows, but have no performed hits or active anchors. An effective anchor may differ from its scheduled anchor during XY control.
 
 Every lane is checked at the mapped transport position. Repeated scores without a loop use modulo score length. Explicit loops are allowed only for repeating scores and must match a window in every lane. The displayed position is origin plus transport modulo loop width. The written grid remains complete.
 
@@ -41,7 +41,7 @@ A generation must change when any descriptor, anchor, row status, window, run or
 
 ## Commands
 
-Timeline writes one exclusive `arrangement-command` slot with the Haskell-readable tuple `(session,generation,[integers])`. Empty values reset the composition controls, two MIDI values select XY, and one integer requests a seek. Repeating seeks address the current transport phrase within the displayed bounds, including the loop origin. Finite seeks address the absolute score and include its endpoint. The publisher must claim the slot and recheck session, installed generation and stream identity before applying a command under its tracker lock.
+Timeline writes one exclusive `arrangement-command` slot with the Haskell-readable tuple `(session,generation,[integers])`. Empty values reset the composition controls, two MIDI values select XY, and one integer requests a seek. Repeating seeks address the current transport phrase within the displayed bounds, including the loop origin. Finite seeks address the absolute score and include its endpoint. The publisher must claim the slot and recheck session, installed generation and stream identity before applying a command under its tracker lock. It must discard commands after one second of monotonic time since the last publication for the selected generation and session.
 
 ## Provider
 
