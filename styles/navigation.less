@@ -1,0 +1,57 @@
+.tidal-timeline {
+  .tt-navigation {display:flex; align-items:center; flex-wrap:wrap; gap:5px; padding:5px 0;}
+  .tt-navigation button[aria-pressed="true"] {outline:1px solid currentColor; outline-offset:-2px;}
+  .tt-range {font-size:11px; color:inherit;}
+  .tt-sections {display:flex; align-items:center; gap:5px; margin-left:auto;}
+  .tt-sections input {width:86px;}
+  .tt-section-marker {position:absolute; top:17px; font-size:9px; border-left:1px solid currentColor; padding-left:2px; z-index:1;}
+  .tt-section-line {position:absolute; inset-block:0; border-left:1px dotted currentColor; opacity:.5; z-index:1; pointer-events:none;}
+  .tt-coverage {font-size:10px;}
+  .tt-section-error {font-size:11px;}
+  .tt-block-label {pointer-events:none;}
+  .tt-name {
+    min-width:0; height:40px; box-sizing:border-box;
+    padding:2px 4px; line-height:12px; overflow:hidden;
+  }
+  .tt-name b {line-height:14px;}
+  .tt-name small {line-height:11px;}
+  .tt-row:focus-within .tt-name {
+    outline:2px solid currentColor; outline-offset:-2px;
+  }
+  .tt-part.tt-unknown {
+    background:repeating-linear-gradient(45deg, transparent, transparent 4px, rgba(128,128,128,.2) 4px, rgba(128,128,128,.2) 8px);
+    color:inherit;
+    box-shadow:inset -1px 0 rgba(128,128,128,.33);
+  }
+  .tt-part.tt-rest {
+    background:rgba(128,128,128,.14);
+    color:inherit;
+    box-shadow:inset -1px 0 rgba(128,128,128,.33);
+  }
+  .tt-part.tt-active.tt-rest, .tt-part.tt-active.tt-unknown {
+    outline:1px solid currentColor;
+    outline-offset:-1px;
+  }
+  .tt-detail {
+    height:36px; box-sizing:border-box; padding:3px 6px;
+    margin-top:3px; overflow:auto; overflow-wrap:anywhere;
+    background:#15171c; color:#fff; line-height:15px;
+  }
+  .tt-detail:empty:not([hidden]) {display:block !important; visibility:hidden;}
+  .tt-part:focus-visible, .tt-part.tt-active:focus-visible {
+    z-index:2; outline:2px solid currentColor; outline-offset:-2px;
+  }
+}
+.tidal-timeline {
+  .tt-density {
+    position:absolute; width:5px; z-index:2; pointer-events:none;
+    transform:translateX(-50%);
+  }
+  .tt-part:focus-visible + .tt-density {
+    z-index:3; outline:2px solid currentColor; outline-offset:1px;
+  }
+  .tt-density-sample {top:3px; height:7px; background:#57c7a2;}
+  .tt-density-rest {bottom:3px; height:3px; background:#dfad54;}
+  .tt-right small {line-height:11px;}
+  .tt-extent {white-space:nowrap; overflow:hidden; text-overflow:ellipsis; font-size:9px;}
+}

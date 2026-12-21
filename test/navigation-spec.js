@@ -1,0 +1,89 @@
+'use strict'
+const assert = require('assert').strict
+const fs = require('fs')
+const os = require('os')
+const {activate, delay, dispatch, spec} = require('./panel')
+
+function key(element, key) {
+  const event = new KeyboardEvent('keydown', {key, bubbles:true, cancelable:true})
+  element.dispatchEvent(event)
+  assert(event.defaultPrevented, key)
+}
+
+spec('Preview navigation in a disposable profile', async workspace => {
+  const home = os.homedir()
+  fs.accessSync(home+'/.timeline-disposable')
+  assert(fs.realpathSync(atom.getConfigDirPath()).startsWith(home+'/'))
+  Object.assign(workspace.style, {position:'fixed', inset:'0', display:'flex', height:'100vh'})
+  const main = await activate()
+  const {view, resize} = main
+  const tracks = Array.from({length:10}, (_, i) => ({
+    id:i+1, start:64, cycles:[
+      [['bd',0],['hh',0],['bd',.5]], i%2 ? [] : [['sd',-1]], i%3 ? [['cp',.25]] : null
+    ]
+  }))
+  const draw = () => {
+    const sampledAt = Date.now()
+    view.receive({transport:{cycle:64.125, bpm:120, beatsPerCycle:4, sampledAt, session:'fixture'},
+      tracks, tracksSampledAt:sampledAt, tracksSequence:1})
+  }
+  try {
+    draw()
+    const length = view.element.querySelector('.tt-length')
+    length.click()
+    const form = view.element.querySelector('.tt-edit')
+    form.querySelector('input').value = '160'
+    form.requestSubmit()
+    const widths = view.manual.querySelector('input')
+    widths.value = '16'
+    view.manual.requestSubmit()
+    await delay(120)
+    assert.equal(view.span,160)
+    assert.equal(view.body.childElementCount,10)
+    assert.equal(view.body.querySelectorAll('.tt-hit').length,36)
+    assert(view.axis.querySelector('.tt-section-marker'))
+    assert(view.element.offsetWidth > 0 && view.body.clientHeight > 0)
+    assert(view.element.scrollWidth <= view.element.clientWidth + 1)
+    key(resize.handle,'Home')
+    assert.equal(resize.bounds.height,42)
+    key(resize.handle,'ArrowUp')
+    assert.equal(resize.bounds.height,84)
+    view.body.scrollTop = view.body.scrollHeight
+    await delay(80)
+    assert.match(resize.range.textContent,/10 of 10/)
+    resize.fit.click()
+    view.body.scrollTop = 0
+    const zoom = view.nav.querySelector('[aria-label="Zoom in"]')
+    for (let i=0; i<5; i++) zoom.click()
+    assert.equal(view.span,5)
+    assert(!view.follow)
+    view.body.querySelector('.tt-sample').focus()
+    key(document.activeElement,'ArrowDown')
+    assert.match(view.detail.textContent,/d2 .*bd @ 0 .*hh @ 0/)
+    key(document.activeElement,'ArrowRight')
+    assert.equal(view.selection.cycle,65)
+    const start = view.start
+    const width = view.axis.clientWidth
+    for (let i=0; i<3; i++) {
+      view.body.dispatchEvent(new WheelEvent('wheel',{deltaX:25, cancelable:true}))
+    }
+    await new Promise(resolve => requestAnimationFrame(resolve))
+    assert(Math.abs(view.start - start - 75 / width * view.span) < 1e-8)
+    view.followButton.click()
+    assert(view.follow)
+    view.fullButton.click()
+    assert.equal(view.span,160)
+    assert(dispatch('hide'))
+    assert(dispatch('show'))
+    const saved = main.serialize()
+    assert.equal(saved.length,160)
+    assert.equal(saved.localWidths,'16')
+    assert.equal(saved.resize.mode,'fit')
+    view.receive({transport:null, tracks:[]})
+    assert.equal(view.body.childElementCount,0)
+    assert.equal(view.detail.textContent,'')
+  } finally {
+    await atom.packages.deactivatePackage('tidal-timeline')
+    assert(!resize.bar.isConnected)
+  }
+})

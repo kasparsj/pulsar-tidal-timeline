@@ -3,6 +3,8 @@
   position: relative;
   --side: 92px;
   --next: 76px;
+  --gutter: 0px;
+  box-sizing: border-box;
   background: #21242b;
   color: #dadde5;
   padding: 0 12px 9px;
@@ -19,11 +21,29 @@
   .tt-length, .tt-edit { margin: 0 0 0 auto; }
   .tt-edit input, .tt-edit select { width: 90px; height: 26px; }
   .tt-error { color: #ffc084; padding: 6px 0; }
+  .tt-resize-bar { display: flex; flex-direction: column; }
+  .tt-resize-handle {
+    height: 12px; cursor: ns-resize; touch-action: none; flex: none;
+    display: flex; align-items: center; justify-content: center;
+  }
+  .tt-resize-handle::after {
+    content: ''; width: 40px; height: 4px; border-radius: 2px;
+    background: currentColor; opacity: .6;
+  }
+  .tt-resize-handle:focus-visible { outline: 2px solid currentColor; }
+  .tt-size-controls {
+    display: flex; align-items: center; justify-content: space-between;
+    gap: 8px; padding: 2px 0;
+  }
+  .tt-size-controls .btn[aria-pressed=true] { box-shadow: inset 0 0 0 1px currentColor; }
+  .tt-visible-range { font-size: 11px; }
   .tt-grid { position: relative; }
   .tt-line { display: grid; grid-template-columns: var(--side) minmax(0,1fr) var(--next); align-items: center; }
-  .tt-axis { height: 29px; color: #b3baca; font-weight: 600; font-size: 11px; }
-  .tt-body { max-height: 168px; overflow-y: auto; }
-  .tt-body::-webkit-scrollbar { width: 0; }
+  .tt-axis { padding-right: var(--gutter); height: 29px; color: #b3baca; font-weight: 600; font-size: 11px; }
+  .tt-body { position: relative; overflow-y: auto; scrollbar-gutter: stable; }
+  .tt-body::-webkit-scrollbar { width: 12px; }
+  .tt-body::-webkit-scrollbar-track { background: #80808022; }
+  .tt-body::-webkit-scrollbar-thumb { background: #9099aa; border: 2px solid transparent; background-clip: padding-box; border-radius: 6px; }
   .tt-row { height: 42px; border-top: 1px solid #171a20; }
   .tt-name b, small { display: block; }
   small { color: #b3baca; font-size: 11px; }
@@ -41,23 +61,15 @@
   .tt-hit { width: 1px; }
   .tt-held { width: 100%; background: repeating-linear-gradient(45deg, transparent, transparent 4px, currentColor 4px, currentColor 5px); }
   .tt-rhythm { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: 600; }
-  .tt-part.tt-unknown:not(.tt-active) { background: repeating-linear-gradient(45deg, transparent, transparent 4px, #80808022 4px, #80808022 8px); }
-  .tt-part.tt-rest:not(.tt-active) { background: #80808015; }
   .tt-active { color: #141922; background: var(--tone); font-weight: 700; box-shadow: inset 0 0 0 1px #fff; }
   .tt-meter { width: 52px; height: 8px; background: #373c46; margin: 2px 0 3px auto; border-radius: 2px; overflow: hidden; }
   .tt-fill { height: 100%; transform-origin: left; }
-  .tt-overlay { position: absolute; inset: 0 var(--next) 0 var(--side); pointer-events: none; }
+  .tt-overlay { position: absolute; inset: 0 ~"calc(var(--next) + var(--gutter))" 0 var(--side); pointer-events: none; }
   .tt-cursor { position: absolute; top: 0; bottom: 0; width: 2px; background: white; box-shadow: 0 0 3px #2229; }
   .tt-cursor:before { content: ''; position: absolute; top: 23px; left: -4px; border: 5px solid transparent; border-top-color: white; }
   .tt-part:focus { outline: 2px solid #fff; outline-offset: -2px; }
   .tt-message { padding: 16px 0 10px; text-align: center; font-weight: 600; border-top: 1px solid #171a20; }
-  .tt-hint { text-align: center; color: #bdc6d6; padding-bottom: 10px; }
-  .tt-detail {
-    position: absolute; bottom: 100%; left: var(--side); right: var(--next);
-    padding: 6px 10px; color: #fff; background: #15171c;
-    overflow-wrap: anywhere; max-height: 30vh; overflow: auto;
-    box-shadow: 0 3px 12px #0003;
-  }
+  .tt-hint { text-align: center; color: #bdc6d6; padding: 5px 0 10px; }
   @media (max-width: 540px) {
     --side: 74px;
     --next: 64px;
@@ -82,3 +94,5 @@
     .tt-error { color: #9c3518; }
   }
 }
+
+@import "./navigation.less";

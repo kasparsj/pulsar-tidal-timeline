@@ -4,8 +4,9 @@ Use the [installation prerequisites](docs/installation.md), Node 24, Python 3.14
 
 ```bash
 set -eu
-bash test/isolated-profile.sh node --test --test-concurrency=1 test/*.test.js test/phase7/clock-link.test.js
+bash test/isolated-profile.sh node --test --test-concurrency=1 test/*.test.js test/events/ui.test.js test/phase7/clock-link.test.js
 bash test/isolated-profile.sh pulsar --test test/timeline-controls-spec.js
+bash test/isolated-profile.sh pulsar --test test/navigation-spec.js
 out=$(mktemp -d)
 python3 test/r1/build.py "$out/build"
 python3 test/r1/build.py "$out/repeat"
