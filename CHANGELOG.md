@@ -1,4 +1,8 @@
-# Unreleased · Auto-Start
+# Unreleased · Event preview
+
+Evaluate `t1`–`t16` to see sample names, onset offsets, holds and rests on the existing stream. The rolling preview shares 32 cycles across tracks. Zoom, Follow and section guides change the view while playback continues. The [first run](README.md) includes current silent Pulsar captures. Isolated use only.
+
+## Auto-Start
 
 M1 Auto-Start attaches to an existing verified Tidal stream using the current Pulsar GHCi. The saved setting detects each session once. Timeline maintains native transport, structural proof and optional Clock v1 matching. Clock started before Timeline requires an explicit Clock restart to link. Timeline publishes independently of panel visibility and can be stopped or restarted in GHCi.
 

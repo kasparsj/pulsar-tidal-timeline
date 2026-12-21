@@ -19,4 +19,4 @@ Copyright © 2026 Kaspars (kasparsj) and contributors. Distributed under the [GN
 > You should have received a copy of the GNU General Public License
 > along with this library. If not, see <http://www.gnu.org/licenses/>.
 
-Tidal, tidal-core and the [tidalcycles editor package](https://github.com/tidalcycles/pulsar-tidalcycles) are external prerequisites. Screenshots show the optional Clock dashboard and Timeline inside Pulsar. Third-party UI and marks belong to their respective owners.
+Tidal, tidal-core and the [tidalcycles editor package](https://github.com/tidalcycles/pulsar-tidalcycles) are external prerequisites. Screenshots show the standalone Timeline panel inside Pulsar. Third-party UI and marks belong to their respective owners.

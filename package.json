@@ -22,10 +22,11 @@
     "styles/tidal-timeline.less",
     "styles/navigation.less",
     "docs/installation.md",
+    "docs/musical-boot.md",
     "docs/boot-integration.md",
     "docs/troubleshooting.md",
-    "docs/combined-dark.png",
-    "docs/combined-light.png",
+    "docs/first.png",
+    "docs/tracks.png",
     "lib/association.js",
     "haskell/Timeline.ghci"
   ],

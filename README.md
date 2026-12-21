@@ -1,44 +1,71 @@
 # Pulsar Tidal Timeline
 
-Inspect the rolling TidalCycles preview on a resizable timeline in Pulsar. Zoom into individual hits or see where the preview falls within a full pass. Hatched regions have no known pattern data.
+See where the kick, snare and hats land against the moving playhead in Pulsar. Timeline samples current controls to preview patterns you send through its track helpers. It can’t tell you what you hear.
 
-**Unreleased event preview candidate** · [GPL-3.0-only](LICENSE) · [Notices](NOTICE.md) · optional `pulsar-tidal-clock` 0.2.0-rc.1 · service v1. [Changes](CHANGELOG.md)
+![Three tracks over ten cycles. The hats alternate between four hits and a rest. Hatching marks cycles with unknown pattern data.](docs/tracks.png)
 
-![Silent Clock dashboard above three Timeline rows](docs/combined-dark.png)
+*Captured in Pulsar with a silent stream, four cycles per section and one zoom step. Try the three lines below to get this view.*
 
-## Quick start
+## Before you install
 
-Build the candidate from this checkout using [DEVELOPMENT.md](https://github.com/kasparsj/pulsar-tidal-timeline/blob/main/DEVELOPMENT.md). The earlier [0.2.0-rc.1 release](https://github.com/kasparsj/pulsar-tidal-timeline/releases/tag/v0.2.0-rc.1) predates Auto-Start. Follow [isolated installation](docs/installation.md) and boot Tidal with an ordinary GHCi stream. Choose **Packages → Tidal Timeline → Enable Auto-Start**. The saved setting detects the current session and subsequent sessions once per GHCi. Choose **Toggle Timeline** to display the panel and **Diagnostics** to confirm the publisher. **Disable Auto-Start** leaves the current publisher running and stops future attachment.
+**Isolated rehearsal only.** Use a disposable Pulsar profile with a silent boot, no targets and Link off. Timeline keeps your boot’s routing. Evaluating a pattern really replaces music on that stream. Timing remains [unqualified for live use](docs/musical-boot.md).
 
-Evaluate these lines separately in a `.tidal` editor:
+You need working **tidalcycles 4.3.0** in Pulsar 1.133.1 on Apple silicon macOS. Use the default interpreter with **GHCi 9.6.7**, directly or under one verified supervisor, and a stream named `tidal`. Both Tidal and tidal-core must be **1.10.1** with IDs `tdl-1.10.1-77a62669` and `tdl-cr-1.10.1-51f917de`. Keep GHC2021, OverloadedStrings and the full Prelude. The standalone listener is unsupported.
+
+Use **main** for the unreleased event preview. It still reports `0.2.0-rc.1`. The [tagged RC1](https://github.com/kasparsj/pulsar-tidal-timeline/releases/tag/v0.2.0-rc.1) predates Auto-Start and this preview.
+
+## From boot to your first track
+
+1. [Prepare a disposable shell and silent boot](docs/installation.md). In that shell only, install with Pulsar’s package manager.
+
+   ```sh
+   ppm install kasparsj/pulsar-tidal-timeline -b main
+   ```
+
+2. Start or restart the isolated Pulsar with `isolated`. Use the `Score.tidal` file it opens. Choose **Packages → TidalCycles → Boot TidalCycles** and wait for boot to finish without errors in the Tidal console.
+3. Under **Packages → Tidal Timeline**, choose **Enable Auto-Start** once, then **Toggle Timeline** to show the panel. When the cycle advances, open **Diagnostics** to confirm GHCi and Tidal are verified. Zero rows is normal so far.
+4. Type this line, put the cursor on it and choose **Packages → TidalCycles → Eval**.
+
+   ```haskell
+   t1 $ s "bd*2"
+   ```
+
+Look for **d1** with **bd*2** (two evenly spaced hits per cycle). Open **Diagnostics** again to check for `Rows: 1`.
+
+![First evaluation in the silent Pulsar session. The d1 row shows bd*2 with 19 of 32 known cycles visible.](docs/first.png)
+
+To try your own pattern, change just the writer. For example, replace `d1 $ s "bd*2"` with `t1 $ s "bd*2"`. Evaluate only the new line when you want to replace track 1. The helpers `t1` through `t16` accept ordinary control patterns. Timeline never replays your file or imports earlier evaluations.
+
+Add these lines and **Eval each separately**.
 
 ```haskell
-t1 $ s "bd*2"
-t2 $ s "sd" # gain 0.8
-t3 $ fast 2 $ s "hh"
+t2 $ s "sd ~ sd cp"
+
+t3 $ s "<hh*4 ~>"
 ```
 
-For an existing composition, change only the writer in the expression, for example from `d1` to `t1`. The sixteen helpers take ordinary control patterns. There is no replay. Only future deliberate evaluations can populate rows. Ordinary replacements, a changed global transform, hush or transitions can withdraw every row. The next deliberate helper evaluation can start a fresh snapshot.
+## Read and explore
 
-The panel shows the current cycle and up to 31 future cycles, sharing a 32-cycle query budget across active rows. Unsampled regions and unsupported cycles show `?`. A dash indicates a queried rest. A hold continues an earlier event. Timing marks give onset offsets, including simultaneous layers. A label such as `bd*4` describes evenly spaced sample hits. Detail shows the original sound name and offsets. Sample indices and other controls are omitted. This is a snapshot of pattern events with current controls. It cannot establish audibility or predict future control changes.
+- **—** means a queried rest. **?** or hatching means unknown. **hold** continues an earlier event. Hover or select a block for sample names and onset offsets within the cycle. Hits can coincide. Identical cycles may share a block.
+- The preview starts with the current cycle. One track can show up to 31 cycles ahead. Three tracks get up to ten cycles each from the shared 32-cycle budget. The known count compares visible cycles with all sampled, known cycles on that track. Controls can change after sampling. Sample indices and other controls are omitted.
+- To match the top image, keep the default 20 cycles, type `4` beside **Sections**, click **Sections**, then **+**. Try **−** to zoom out or **Full** for the whole pass. A longer view won’t fetch more events.
+- Use **‹** and **›**, horizontal scrolling or Shift + wheel to browse. Selecting a cell pins the view. **Follow** brings back the playhead at your zoom. Tab to the grid, use arrows to inspect, Home for the current pass and Escape to leave.
+- Drag the top edge or focus the separator and use Up, Down, Home or End. **Fit tracks** uses available space. Scroll vertically for more tracks.
 
-## Navigate the preview
+For a longer set, click **Set length** while connected. Choose **Cycles** (0.25–512) or **Minutes** (e.g. `1.5` or `01:30`, within the same cycle limits). Minutes convert to cycles once at the current tempo and meter. Enter applies and Escape cancels. Try 160 cycles with `16` under **Sections** for ten sections. Enter `8 16 8` for repeating unequal widths or clear the field and click **Sections** to remove guides. These controls only change the display. They never seek or stop playback.
 
-- **Set length** accepts 0.25–512 cycles or equivalent minutes (`1.5` or `01:30`) while connected. Enter applies and Escape cancels. Set 160 cycles for a ten-section overview and enter `16` under **Sections**. Use space-separated whole numbers for unequal sections. Clear the field and press **Sections** to remove the guides.
-- **Full** restores the whole pass. **−** and **+** zoom. Browse with **‹**, **›**, a horizontal scroll or Shift and the scroll wheel. Inspecting a cell pins the view. **Follow** returns to the playhead at the current zoom. These controls never seek playback or request more events.
-- **Tab** to the grid. Use arrows to inspect cycles and tracks, **Home** to return to the current pass, and **Escape** to leave the grid. Hover or select a cell to read its sample names and timing. Identical adjacent cycles can share a block. The coverage count compares visible known cycles with all known cycles in that track's current snapshot.
-- Drag the top separator or focus it and use **Up**, **Down**, **Home** or **End** to resize. **Fit tracks** uses the available space. Scroll vertically for additional rows.
+## If tracks disappear
 
-**Optional Tidal Clock:** start Clock after Timeline attaches to the same GHCi. If Clock is already running, Timeline remains standalone until you stop and start Clock explicitly. When the length button reads **Clock**, use Clock’s gear to edit the set. Stop Clock to return to your own Timeline length. Neither package requires the other.
+Check **Diagnostics** and the Tidal console. An ordinary writer such as `d1`, hush, a transition or a changed global transform can clear **all** rows. Missing rows don’t mean silence. Once the normal transform is back, evaluate only the helpers you want to play again. For failed attachment, correct the boot or version issue and start a fresh GHCi. [Troubleshooting and removal](docs/troubleshooting.md)
 
-![The same Silent score with the light theme](docs/combined-light.png)
+Auto-Start defaults to off. Enabling it checks this session and future boots once per interpreter. **Disable Auto-Start** leaves the current publisher running. Hiding the panel does too. Evaluate `timelineStop` or `timelineRestart` to stop or resume publishing without changing playback.
 
-The historical images show the same-stream Silent score with Clock length set to 32 cycles. [Attachment and syntax](docs/boot-integration.md) · [Recovery and removal](docs/troubleshooting.md)
+## Optional Tidal Clock
 
-## Limits
+Neither package requires the other. To use both, install [Clock RC2](https://github.com/kasparsj/pulsar-tidal-clock/releases/tag/v0.2.0-rc.2) in the same disposable profile before launching Pulsar. Follow the Timeline setup above.
 
-Auto-Start is a local candidate for isolated use. It requires the supported GHCi and Tidal versions and a positively verified existing stream. It preserves the user's boot routing, including any external targets that the user's boot itself enables. A Timeline row cannot confirm that audio is silent or audible. The Timeline controls do not hush or alter the stream.
+Once Timeline connects, choose **Packages → Tidal Clock → Start Clock** in the same window and interpreter. If Clock started first (including automatically), choose **Stop Clock**, then **Start Clock**. Until verified, Timeline uses its own timing.
 
-R1's separate standalone packet test recorded 6/17 late packets at seven beats per cycle and 0.32 s latency.
+When **Set length** reads **Clock**, choose **Packages → Tidal Clock → Toggle Dashboard** if hidden and use the gear beside **Position (cycle)** to edit the shared length. In **Passes**, Timeline also follows Clock’s sections. Stop Clock to restore your standalone length. [Connection details and limits](docs/boot-integration.md#optional-clock)
 
-Phase 6 was accepted for isolated use with limitations. Formal timing qualification remains **inconclusive**. The dense CPU budget was exceeded and late events occurred during tempo changes. Phase 7's standalone seven-beat, 0.32 s packet check had 5/17 late packets. One earlier standalone default-settings listening run sounded correct to the owner. Restoration failed in that window and passed a separate silent recheck. The new attachment workflow has restricted silent verification only, with no live clearance.
+[Attachment and event details](docs/boot-integration.md) · [Development](https://github.com/kasparsj/pulsar-tidal-timeline/blob/main/DEVELOPMENT.md) · [Changes](CHANGELOG.md) · [GPL-3.0-only](LICENSE) · [Notices](NOTICE.md)
