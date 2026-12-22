@@ -107,7 +107,7 @@
   .ta-title { font-size: 15px; font-weight: 650; display: flex; align-items: center; gap: 8px; }
   .ta-tag { color: #86d8c8; font-size: 9px; font-weight: 650; letter-spacing: 1px; border: 1px solid #45665f; padding: 2px 4px; border-radius: 2px; }
   .ta-live-status { color: #b6bdcc; font-size: 11px; font-weight: 400; }
-  .ta-clock-position { color: #ffd682; font-variant-numeric: tabular-nums; min-width: 165px; }
+  .ta-clock-position { color: #54eaff; font-variant-numeric: tabular-nums; min-width: 165px; }
   .ta-summary { color: #afbfd3; }
   .ta-controls { margin-left: auto; display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
   button { background: #263445; color: #e6edf7; border: 1px solid #43556d; border-radius: 3px; padding: 3px 8px; font: inherit; }
@@ -129,12 +129,13 @@
   .ta-scroll { position: relative; overflow: auto; min-width: 0; background: #131a24; }
   .ta-spacer { position: absolute; top: 0; left: 0; pointer-events: none; }
   .ta-canvas { display: block; position: sticky; top: 0; left: 0; }
-  .ta-playhead { position: absolute; z-index: 2; pointer-events: none; width: 2px; background: #ffd682; }
+  .ta-playhead { position: absolute; z-index: 2; pointer-events: none; width: 2px; background: #54eaff; }
   .ta-legend { display: flex; flex-wrap: wrap; align-items: center; gap: 7px 15px; color: #aab9cc; font-size: 10px; margin-top: 6px; }
   .ta-legend span:not(.ta-instruction):before { content: ''; width: 8px; height: 8px; display: inline-block; margin-right: 5px; border-radius: 1px; background: #68c6bd; }
   .ta-manual-cues { display: flex; align-items: center; gap: 7px; overflow-x: auto; margin-top: 6px; font-size: 11px; color: #ffcb73; }
   .ta-manual-cues[hidden] { display: none; }
   .ta-manual-cues strong, .ta-cue { flex: 0 0 auto; }
+  .ta-cue.ta-current { background: #593e1c; border-color: #ffcb73; color: #fff3da; }
   .ta-cue { padding: 3px 6px; border: 1px solid #9c7945; border-radius: 2px; }
   .ta-legend .ta-held-key:before { opacity: .43; }
   .ta-legend .ta-unknown-key:before { background: #dba1f0 !important; }

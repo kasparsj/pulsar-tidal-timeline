@@ -62,3 +62,9 @@ test('manual cue captions identify cycle, action, lane and one-shot sample',()=>
   assert.equal(cueLabel({cycle:512,action:'stop',lane:'d8'}),'512 · Stop · d8')
   assert.equal(cueLabel({cycle:488,action:'once',events:[event(arc(0,2))]}),'488 · Once · kick')
 })
+
+test('onsets distinguish equal fragment counts after a subdivision edit',()=>{
+  const count=whole=>makeTracks({start:0,tracks:{d2:[event(arc(0,1)),event(arc(1,2),whole)]}})[0]
+  assert.equal(count(arc(0,2)).onsets,1)
+  assert.equal(count(arc(1,2)).onsets,2)
+})

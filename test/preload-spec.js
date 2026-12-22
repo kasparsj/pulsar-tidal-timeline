@@ -398,6 +398,35 @@ spec('Packed offline preload', async () => {
   const combined = state().result
   assert.equal(combined.cycles,512)
   compositionCounts.combined = Object.values(combined.tracks).flat().length
+  assert.equal(compositionCounts.combined,7162)
+  assert.match(statusText(),/7162 fragments · [0-9]+ onsets/)
+  const ending=await atom.workspace.open(path.join(path.dirname(score),'04.tidal'))
+  assert.equal(state().result,combined)
+  const readClock=view.getClock
+  for(const cycle of [0,160,313,315,318,322,326,328,331,336,340,344,468,480,488,504,512]){
+    view.getClock=()=>({cycle})
+    view.updateClock()
+    const active=query('.ta-cue.ta-current')
+    assert.equal(Number(active.dataset.cycle),cycle)
+    const bounds=view.cueList.getBoundingClientRect()
+    assert.ok(active.getBoundingClientRect().right>bounds.left && active.getBoundingClientRect().left<bounds.right)
+    assert.equal(view.playhead.hidden,cycle===512)
+    if(cycle===480)assert.deepEqual([...element.querySelectorAll('.ta-current')].map(n=>n.textContent),
+      ['480 · Stop 1 · d3–7, d9, d10','480 · Stop 2 · d1, d2'])
+  }
+  view.getClock=readClock
+  view.setZoom(16)
+  scroll.scrollLeft=view.contentWidth*480/512-scroll.clientWidth/2
+  view.paint()
+  assert.equal(query('.ta-current').dataset.cycle,'480')
+  ending.setText(ending.getText()+'\n')
+  assert.equal(state().status,'stale')
+  query('.ta-reload').click()
+  await until(()=>state().status!=='loading','composition reload')
+  assert.equal(state().composition,true)
+  assert.equal(state().status,'loaded',state().error)
+  await atom.workspace.open(score)
+  ending.destroy()
   const from = e=>e.part[0][0]/e.part[0][1]
   assert.equal(combined.tracks.d8.filter(e=>from(e)>=468).length,76)
   assert.ok(combined.tracks.d1.some(e=>from(e)>=468 && from(e)<480))
