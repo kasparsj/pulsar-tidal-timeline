@@ -11,7 +11,7 @@ import time
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "arrangement"))
-from score import HELPERS, compile_score
+from score import HELPERS, compile_program
 from render import render
 
 PINS = {
@@ -68,7 +68,10 @@ def run(source_root, artist_home, profile):
         score = sources[name]
         setup = sources["00-setup.tidal"]
         try:
-            _, lanes = compile_score(score, setup)
+            _, entries = compile_program(score, setup)
+            # Authored one-shots are cues and repeated stops share a lane.
+            # The render below verifies their schedule and exact layout.
+            lanes = list(dict.fromkeys(key for key, _, _ in entries if key != "once"))
         except (ValueError, RuntimeError, OSError) as exc:
             rows.append(dict(score=name, compile="unsupported", error=diagnostic(exc),
                              ranges=[dict(start=a, end=b, render="blocked by compile") for a,b in ranges]))

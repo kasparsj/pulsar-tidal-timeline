@@ -49,7 +49,8 @@ spec('Preview navigation in a disposable profile', async workspace => {
     key(resize.handle,'ArrowUp')
     assert.equal(resize.bounds.height,84)
     view.body.scrollTop = view.body.scrollHeight
-    await delay(80)
+    // Wait for Pulsar to deliver the scroll event after panel layout.
+    for(let i=0;i<50&&!/10 of 10/.test(resize.range.textContent);i++)await delay(20)
     assert.match(resize.range.textContent,/10 of 10/)
     resize.fit.click()
     view.body.scrollTop = 0

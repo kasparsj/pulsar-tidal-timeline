@@ -2,6 +2,8 @@
 
 Supported local target: Darwin arm64, Pulsar 1.133.1, tidalcycles 4.3.0 default interpreter, GHCi 9.6.7 (direct or through a verified immediate supervisor) and Tidal and tidal-core each at version 1.10.1 or later. The interpreter must expose a normal GHC2021 + OverloadedStrings context with the full Prelude in scope. Use the existing GHC environment. The host's `ghc-pkg` alone may report another version.
 
+The steps below set up the rolling preview. Offline arrangements also require the [pinned helpers and renderer environment](../arrangement/README.md). For an isolated offline session, the [Pulse review](../README.md#isolated-pulse-review) script in the source checkout copies the helpers and GHC package database into a disposable home.
+
 ## Prepare a disposable shell
 
 Open a fresh Bash terminal. Confirm `command -v ghci` points to the supported interpreter and `ghci --numeric-version` prints 9.6.7. Select your matching GHC environment with `GHC_ENVIRONMENT` before proceeding if the default differs. If another tidal-core wins when loading `-package tidal-core`, stop and use an isolated package database with only the matching core. Never change your everyday environment to run this test.
@@ -49,9 +51,9 @@ isolated() {
 
 Return to [the first track](../README.md#from-boot-to-your-first-track) for the ppm command. Check that ppm installed into `$ATOM_HOME/packages/tidal-timeline`. Before booting, confirm the test window uses this temporary boot and GHCi, SuperDirt autostart, OSC evaluation and highlighting are disabled, and no separate OSC senders are running. Never boot everyday routing here.
 
-## RC3 archives instead of ppm
+## RC4 archives instead of ppm
 
-Download `tidal-timeline-0.2.0-rc.3.tgz` and `SHA256SUMS` from [Timeline RC3](https://github.com/kasparsj/pulsar-tidal-timeline/releases/tag/v0.2.0-rc.3). Keep them together in their own folder. In the disposable shell above, change directory to that folder and run the following. Stop if verification fails. The same commands work with [local builds](https://github.com/kasparsj/pulsar-tidal-timeline/blob/main/DEVELOPMENT.md).
+Download `tidal-timeline-0.2.0-rc.4.tgz` and `SHA256SUMS` from [Timeline RC4](https://github.com/kasparsj/pulsar-tidal-timeline/releases/tag/v0.2.0-rc.4). Keep them together in their own folder. In the disposable shell above, change directory to that folder and run the following. Stop if verification fails. The same commands work with [local builds](https://github.com/kasparsj/pulsar-tidal-timeline/blob/main/DEVELOPMENT.md).
 
 ```bash
 shasum -a 256 -c SHA256SUMS
@@ -59,7 +61,7 @@ unpack() {
   mkdir "$packages/$1"
   tar -xzf "$1-$2.tgz" --strip-components 1 -C "$packages/$1"
 }
-unpack tidal-timeline 0.2.0-rc.3
+unpack tidal-timeline 0.2.0-rc.4
 cd "$profile"
 ```
 

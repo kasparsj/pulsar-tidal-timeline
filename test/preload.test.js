@@ -34,7 +34,7 @@ function fixture(t) {
   fs.writeFileSync(setupPath,'let a = 1')
   fs.writeFileSync(helperPath,'fixed helper')
   const score = editor(path.join(root,'02.tidal'),'d1 $ s "bd"')
-  const events = new EventEmitter(), editors = [score], workers = [], notifications = []
+  const events = new EventEmitter(), editors = [score], workers = []
   let active = score
   const settings = {'tidal-timeline.arrangementStart':0,'tidal-timeline.arrangementCycles':160}
   const host = {
@@ -52,7 +52,7 @@ function fixture(t) {
   const repl={ghci:{},tidalSendExpression(expression,range){sent.push({expression,range})},
     eval(expression,range){this.tidalSendExpression(expression,range)}}
   host.packages={getActivePackage:name=>name==='tidalcycles'?{mainModule:{repl}}:null}
-  const preload = new Preload(host,state => notifications.push(state),{
+  const preload = new Preload(host,{
     home:root,pins:{'helper.hs':createHash('sha256').update('fixed helper').digest('hex')},
     launch(command,args) {
       const child = new EventEmitter()
@@ -86,7 +86,7 @@ function fixture(t) {
     for (const worker of workers) worker.child.emit('close',1,null)
     fs.rmSync(root,{recursive:true})
   })
-  return {preload,score,setupPath,helperPath,workers,notifications,repl,sent,
+  return {preload,score,setupPath,helperPath,workers,repl,sent,
     eval(expression){repl.eval(expression,{start:{row:0,column:0},end:{row:0,column:expression.length}})},
     activate(item) {active=item; events.emit('active')},
     open(file,text) {
@@ -519,9 +519,17 @@ test('composition preload captures all four siblings and invalidates on other bu
   assert.equal(f.preload.getArrangement().status,'stale')
   f.preload.preload(true)
   f.workers[2].finish()
-  f.eval('d1 $ s "bd"')
-  assert.equal(f.preload.getArrangement().status,'stale')
+  const plan=f.preload.getArrangement().result
+  f.activate(machine)
+  f.eval(machine.getText())
+  assert.equal(f.preload.getArrangement().submitted,true)
+  assert.equal(f.preload.getArrangement().result,plan)
+  f.activate(f.score)
+  assert.equal(f.preload.getArrangement().result,plan)
   assert.equal(f.workers.length,3)
+  f.score.edit('d1 z')
+  assert.equal(f.preload.getArrangement().status,'stale')
+  assert.equal(f.preload.getArrangement().composition,true)
 })
 
 test('repeated lane and mixed one-shot submissions match authored occurrence and retain other material',()=>{
@@ -613,4 +621,33 @@ test('source rejection keeps a warm worker but malformed complete frames retire 
   assert.match(f.workers[3].request().source,/d1 \$ s "bd"/)
   f.workers[3].finish()
   assert.match(f.preload.getArrangement().error,/Invalid arrangement result/)
+})
+
+test('changing the authored title after Eval marks the rendered lanes edited',t=>{
+  const f=fixture(t)
+  const source='-- MACHINE · test\nd1 $ s "bd"'
+  f.score.edit(source)
+  f.preload.preload()
+  f.workers[0].finish()
+  f.score.edit(source.replace('bd','hh'))
+  f.eval('d1 $ s "hh"')
+  f.workers[1].finish()
+  assert.equal(f.preload.getArrangement().status,'loaded')
+  f.score.edit('d1 $ s "hh"')
+  assert.equal(f.preload.getArrangement().status,'edited')
+  assert.deepEqual(f.preload.getArrangement().edited,['d1','d2'])
+})
+
+test('Clock binding before the first Eval fences a replacement interpreter',t=>{
+  const f=fixture(t)
+  f.repl.ghci=null
+  f.preload.preload()
+  f.workers[0].finish()
+  f.repl.ghci={}
+  f.preload.bindSession(f.repl.ghci)
+  f.repl.ghci={}
+  f.eval('d1 $ s "cp"')
+  assert.equal(f.preload.getArrangement().status,'stale')
+  assert.equal(f.workers.length,1)
+  assert.equal(f.sent.length,1)
 })

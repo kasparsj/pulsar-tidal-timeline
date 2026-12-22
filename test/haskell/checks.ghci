@@ -25,8 +25,8 @@ a1 = "<bd!8 bd*2!4 [bd sd]!8>"
 a2 = "<cp!4 hh!4>"
 a3 = "<arpy!8 sn!8>"
 a4 = "<rim!4 clap!4>"
-score :: String -> TLInternalScore
-score = fromString
+score :: String -> ControlPattern
+score = s . fromString
 ordinary st i txt = streamReplace st (ID (show (i::Int))) (s (fromString txt) |< orbit (fromIntegral (i-1)))
 -- Controlled oracles only.
 sig p = [(whole e,part e,contextPosition (context e),value e,show (value e)) | e <- queryArc p (Arc 0 40)]
@@ -39,17 +39,17 @@ attempt :: IO a -> IO (Either E.SomeException a)
 attempt = E.try
 waitFor b st keys = go (120::Int) where
   go i = do
-    r <- tlInternalSample (TLInternalTimeline st b)
+    r <- maybe [] snd <$> tlInternalSample (TLInternalTimeline st b)
     if map fst r==keys || i==0 then return r else threadDelay 5000 >> go (i-1)
 report label b st keys = do
   r <- waitFor b st keys
-  print (label::String,r)
+  print (label::String,map fst r)
   check label (map fst r==keys)
 matrix = do
   TLInternalTimeline x b <- tlInternalInitialize tidal
   y <- detached x
   let put i txt = do
-        tlInternalInstall (TLInternalTimeline x b) i (deltaContext 3 2 (score txt))
+        tlInternalInstall (TLInternalTimeline x b) i (s (deltaContext 3 2 (fromString txt)))
         streamReplace y (ID (show i)) (s (deltaContext 3 2 (fromString txt)) |< orbit (fromIntegral (i-1)))
       see label keys = report label b x keys >> equal (label++" oracle") x y
       both f=f x >> f y
@@ -60,9 +60,9 @@ matrix = do
         see label []
   all3
   see "three" [1,2,3]
-  tlInternalSample (TLInternalTimeline x b) >>= check "periods" . (==[[8,4,8],[4,4],[8,8]]) . map (map snd . snd)
+  waitFor b x [1,2,3] >>= check "sampled events over 40 cycles" . (==[64,40,40]) . map (length . sig . snd)
   readMap x >>= print . M.map (\v->(length (sig (psPattern v)),head (sig (psPattern v))))
-  mapM_ (\txt -> attempt (tlInternalInstall (TLInternalTimeline x b) 1 (score txt)) >>= check "rejected" . either (const True) (const False)) ["<bad?","<bad","<bd!999>"]
+  mapM_ (\txt -> attempt (tlInternalInstall (TLInternalTimeline x b) 1 (score txt)) >>= check "rejected" . either (const True) (const False)) ["<bad?","<bad","[bd"]
   bad<-attempt (streamReplace x 1 ((s "xx") {query= \_ -> error "invalid at zero"}))
   check "failed ordinary" (either (const True) (const False) bad)
   see "failures retained" [1,2,3]
@@ -218,16 +218,17 @@ weakSetup st b=do
   deRefWeak weak >>= check "pattern alive" . maybe False (const True)
   report "before drop" b st [1]
   _<-swapMVar (sPMapMV st) M.empty
-  return weak
+  Just (TLInternalEntry _ cell _ _) <- readIORef (case b of TLInternalBook _ ref -> ref)
+  return (weak,cell)
 retention=do
   TLInternalTimeline live b@(TLInternalBook _ ref)<-tlInternalInitialize tidal
   st<-detached live
-  weak<-weakSetup st b
+  (weak,cell)<-weakSetup st b
+  tlInternalSample (TLInternalTimeline st b) >>= check "stale snapshot cleared" . null
   performGC >> threadDelay 30000 >> performGC
   deRefWeak weak >>= check "dropped pattern collectable" . maybe True (const False)
-  Just (TLInternalEntry _ cell _ rows)<-readIORef ref
   deRefWeak cell >>= check "dropped map collectable" . maybe True (const False)
-  check "metadata still held" (M.size rows==1)
+  readIORef ref >>= check "no retained rows" . null
   mapM_ (\i->mapM_ (const (tlInternalInstall (TLInternalTimeline st b) i (score a2))) [1..4::Int]) [1..12]
   tlInternalSample (TLInternalTimeline st b) >>= check "all pending" . null
   readMap st >>= evaluate . M.size

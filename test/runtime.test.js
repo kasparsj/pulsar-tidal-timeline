@@ -6,8 +6,8 @@ const path = require('node:path')
 const {spawnSync} = require('node:child_process')
 const {args,prepare} = require('./haskell/runtime')
 
-for (const [name, count] of [['matrix',55], ['attachBusy',2], ['shadow',12], ['faults',17], ['delayed',6],
-  ['races',6], ['retention',7], ['rebind',6], ['rebind',6], ['musical',10]]) {
+for (const [name, count] of [['matrix',55], ['attachBusy',2], ['shadow',16], ['faults',17], ['delayed',6],
+  ['races',6], ['retention',8], ['rebind',6], ['rebind',6], ['musical',10]]) {
   test(name, () => {
     const cwd = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'timeline-stock-')))
     try {

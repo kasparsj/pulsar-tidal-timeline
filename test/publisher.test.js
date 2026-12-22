@@ -69,7 +69,10 @@ test('publisher death leaves bounded latest files and clears selected feed', asy
     feed = new TimelineFeed({root:options.cwd, pid, session, child}).start()
     await until(() => feed.snapshot.transport && feed.snapshot.tracks.length===1)
     assert.ok(feed.snapshot.transport.bpm>0)
-    assert.deepEqual(feed.snapshot.tracks,[{id:1,sections:[['bd!8',8]]}])
+    const [row] = feed.snapshot.tracks
+    assert.equal(row.id,1)
+    assert.ok(Number.isInteger(row.start))
+    assert.deepEqual(row.cycles,Array.from({length:32},()=>[['bd',0]]))
     child.kill('SIGKILL')
     assert.deepEqual(await exited,[null,'SIGKILL'])
     assert.equal(feed.snapshot.transport,null)
@@ -106,8 +109,8 @@ test('measure both observer processes together on dense structure', async () => 
   }
   try {
     child.stdin.end(options.input+'benchmark\n:quit\n')
-    await wait(()=>fs.existsSync(file('selection')))
-    const session = fs.readFileSync(file('selection'),'utf8')
+    await wait(()=>fs.existsSync(file('benchmark.ready')))
+    const session = fs.readFileSync(file('benchmark.ready'),'utf8')
     const Feed = require('../lib/timeline-feed')
     feed = new Feed({root:options.cwd,pid:child.pid,session,child}).start()
     await wait(()=>feed.snapshot.tracks.length===12)

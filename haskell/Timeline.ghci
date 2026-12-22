@@ -449,7 +449,10 @@ tlInternalPubTransportBody tl = do
 tlInternalCycle controls pat c =
   let begin = TLInternalPrelude.fromIntegral c
       events = TLInternalPrelude.take 17 (TLInternalTidal.query pat (TLInternalTidal.State (TLInternalTidal.Arc begin (begin TLInternalPrelude.+ 1)) controls))
-      valid x = TLInternalChar.isAscii x TLInternalPrelude.&& (TLInternalChar.isAlphaNum x TLInternalPrelude.|| TLInternalPrelude.elem x ("_./-" :: TLInternalPrelude.String))
+      -- Keep the common alphanumeric scan in compiled library functions.
+      valid name = TLInternalPrelude.all TLInternalChar.isAscii name TLInternalPrelude.&&
+        (TLInternalPrelude.all TLInternalChar.isAlphaNum name TLInternalPrelude.||
+         TLInternalPrelude.all (\x -> TLInternalChar.isAlphaNum x TLInternalPrelude.|| TLInternalPrelude.elem x ("_./-" :: TLInternalPrelude.String)) name)
       hit e = do
         w <- TLInternalTidal.whole e
         TLInternalTidal.VS name <- TLInternalMap.lookup "s" (TLInternalTidal.value e)
@@ -457,7 +460,7 @@ tlInternalCycle controls pat c =
             onset = TLInternalTidal.start w
             fragment = TLInternalTidal.start (TLInternalTidal.part e)
             offset = if onset TLInternalPrelude.< begin then -1 else TLInternalPrelude.fromRational (onset TLInternalPrelude.- begin) :: TLInternalPrelude.Double
-        TLInternalMonad.guard (TLInternalPrelude.not (TLInternalPrelude.null short) TLInternalPrelude.&& TLInternalPrelude.length short TLInternalPrelude.<= 48 TLInternalPrelude.&& TLInternalPrelude.all valid short)
+        TLInternalMonad.guard (TLInternalPrelude.not (TLInternalPrelude.null short) TLInternalPrelude.&& TLInternalPrelude.length short TLInternalPrelude.<= 48 TLInternalPrelude.&& valid short)
         TLInternalMonad.guard (fragment TLInternalPrelude.>= onset TLInternalPrelude.&& offset TLInternalPrelude.< 1)
         TLInternalPrelude.return (if fragment TLInternalPrelude.== TLInternalPrelude.max begin onset then [tlInternalPubJson "[\"" TLInternalPrelude.<> tlInternalPubJson short TLInternalPrelude.<> tlInternalPubJson "\"," TLInternalPrelude.<> TLInternalJson.doubleDec offset TLInternalPrelude.<> tlInternalPubJson "]"] else [])
   in case TLInternalPrelude.traverse hit events of

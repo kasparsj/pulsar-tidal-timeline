@@ -27,7 +27,7 @@ esac
 for name in "${names[@]}"; do
   mkdir "$base/$name"
   version=0.2.0-rc.2
-  if [[ $name == tidal-timeline ]]; then version=0.2.0-rc.3; fi
+  if [[ $name == tidal-timeline ]]; then version=0.2.0-rc.4; fi
   archive="$name-$version.tgz"
   cp "$2/$archive" "$HOME/$archive"
   (cd "$HOME" && shasum -a 256 "$archive") > "$R1_OUT/$3-$name.archive"
