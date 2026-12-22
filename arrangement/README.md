@@ -23,3 +23,9 @@ python3 -B arrangement/render.py "$D/01.tidal" --setup "$D/00-setup.tidal" --com
 For individual previews omit `--composition` and use the relevant file. Use 160 cycles starting at 0 for Emergence, 0 or 160 for Pulse, and 0 or 320 for Machine. For Dissolution use 44 cycles starting at 468. A standalone window shows the score on its own. The combined preview assumes each manual swap happens at the intended cycle, so its stateful kick begins at 318 and its values at 320 can differ from a fresh Machine start.
 
 The optional `cues` array lists manual actions by cycle. A `replace` or `stop` identifies a lane. A `once` carries a one-shot query in `events`. No one-shot becomes a repeating lane. The final stop and two atmosphere changes at 512 remain visible at the right boundary of the ending window. The preview does not predict actual submission time, synth tails, or the state of a running interpreter.
+
+## Warm Eval refresh
+
+Pulsar sends one JSON line at a time to a private Python supervisor. It reuses an isolated GHCi process, flushes each response before reading it and retires the interpreter after 12 requests or eight accumulated seconds of request work, whichever comes first. The next request pays startup again. The CPU cap applies across that interpreter’s lifetime. Cancellation, input invalidation and disposal stop the supervisor. An interpreter failure leaves the last valid preview visible and the next Eval starts a fresh worker.
+
+Each submission recompiles the bounded score and checks helper pins. Only stateless single-score previews reuse rows from the last successful render. Keys include the generated query, absolute arc and referenced local definitions, including indirect dependencies. Reused rows count toward the output limit. Stateful queries replay together from empty state. Preload Composition remains manual and always renders the complete requested itinerary.
