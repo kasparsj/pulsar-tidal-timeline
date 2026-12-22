@@ -14,6 +14,22 @@ You need working **tidalcycles 4.3.0** in Pulsar 1.133.1 on Apple silicon macOS.
 
 [RC3](https://github.com/kasparsj/pulsar-tidal-timeline/releases/tag/v0.2.0-rc.3) keeps observed clips visible as the preview moves forward.
 
+## Preload an offline arrangement
+
+Open a named `.tidal` score beside `00-setup.tidal` and run **Tidal Timeline: Preload Arrangement** in the command palette. No Tidal boot is needed. The command reads the current score and open setup buffers, including unsaved edits. A closed setup comes from disk. The five local helper files must match the reviewed versions. See the [renderer requirements and supported syntax](arrangement/README.md).
+
+Set **Arrangement Start** and **Arrangement Cycles** in package settings (defaults 0 and 160). Once loaded, the offline arrangement panel shows all assigned tracks across the full span, with absolute cycle markers at 16-cycle boundaries, event density, sample names where available, and explicit rest lanes. Zoom in to inspect event fragments and scroll to navigate. Fit the span or tracks to the available space. Click an event or its lane label to locate the corresponding assignment in the active score.
+
+Repeat the command to reuse the complete result while the inputs match. Editing the same score keeps the last render visible and disables assignment navigation. Simple one-line lane edits flag that lane. Shared or ambiguous edits conservatively flag every lane. Undo to restore navigation or preload again to replace the render. Changing editor, path, setup, helpers or range clears it. Disk inputs are rechecked while the visible panel is active as well as on preload, completion and status access. Use **Tidal Timeline: Cancel Preload** to stop a render.
+
+Inspect the result in Pulsar’s developer console with `atom.packages.getActivePackage('tidal-timeline').mainModule.getArrangement()`. Check `status` and, when loaded, `result.tracks` and `reused`. A rest has an empty event array. Results stay in memory and power the offline panel without controlling playback.
+
+### Isolated Pulse review
+
+From the checkout root, run `bash test/preload-host.sh --review`. This prepares the same disposable local package, GHC database and helper copies as the host test, then opens a copy of the Pulse score in an isolated Pulsar window. With the copied `02.tidal` active, run **Tidal Timeline: Preload Arrangement**. Review the full 160-cycle span and zoomed detail. Click an event to inspect its lane assignment. Try editing and preloading the copied score. Quit the isolated Pulsar instance to remove the disposable profile. The normal Pulsar package setup and the original artist score are outside this review session.
+
+Run `bash test/preload-host.sh` without the flag to execute the host acceptance test and capture images in `phase4-live-evidence/`. This test also starts a disposable silent Tidal stream and Clock bridge. See [Phase 4 evidence and limits](docs/live-coding.md).
+
 ## From boot to your first track
 
 1. [Prepare a disposable shell and silent boot](docs/installation.md). For the exact RC3 build, follow [archive installation](docs/installation.md#rc3-archives-instead-of-ppm) instead of running ppm. For the latest development branch, run this in the disposable shell only.

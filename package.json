@@ -29,12 +29,35 @@
     "docs/first.png",
     "docs/tracks.png",
     "lib/association.js",
-    "haskell/Timeline.ghci"
+    "haskell/Timeline.ghci",
+    "lib/preload.js",
+    "lib/arrangement.js",
+    "lib/arrangement-clock.js",
+    "arrangement/preload.py",
+    "arrangement/README.md",
+    "arrangement/helpers.json",
+    "arrangement/render.py",
+    "arrangement/score.py",
+    "docs/live-coding.md"
   ],
   "private": true,
   "description": "Pattern time for your current Tidal interpreter",
   "main": "./lib/main",
   "configSchema": {
+    "arrangementStart": {
+      "type": "integer",
+      "default": 0,
+      "minimum": 0,
+      "maximum": 1000000000,
+      "title": "Arrangement start cycle"
+    },
+    "arrangementCycles": {
+      "type": "integer",
+      "default": 160,
+      "minimum": 1,
+      "maximum": 4096,
+      "title": "Arrangement cycle count"
+    },
     "startOnBoot": {
       "type": "boolean",
       "default": false,
