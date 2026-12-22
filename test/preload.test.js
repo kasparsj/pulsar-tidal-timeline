@@ -622,3 +622,18 @@ test('source rejection keeps a warm worker but malformed complete frames retire 
   f.workers[3].finish()
   assert.match(f.preload.getArrangement().error,/Invalid arrangement result/)
 })
+
+test('changing the authored title after Eval marks the rendered lanes edited',t=>{
+  const f=fixture(t)
+  const source='-- MACHINE · test\nd1 $ s "bd"'
+  f.score.edit(source)
+  f.preload.preload()
+  f.workers[0].finish()
+  f.score.edit(source.replace('bd','hh'))
+  f.eval('d1 $ s "hh"')
+  f.workers[1].finish()
+  assert.equal(f.preload.getArrangement().status,'loaded')
+  f.score.edit('d1 $ s "hh"')
+  assert.equal(f.preload.getArrangement().status,'edited')
+  assert.deepEqual(f.preload.getArrangement().edited,['d1','d2'])
+})

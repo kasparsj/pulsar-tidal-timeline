@@ -404,7 +404,7 @@ spec('Packed offline preload', async () => {
   assert.equal(state().result,combined)
   const readClock=view.getClock
   for(const cycle of [0,160,313,315,318,322,326,328,331,336,340,344,468,480,488,504,512]){
-    view.getClock=()=>({cycle})
+    view.getClock=()=>cycle===512?{cueCycle:512}:{cycle}
     view.updateClock()
     const active=query('.ta-cue.ta-current')
     assert.equal(Number(active.dataset.cycle),cycle)

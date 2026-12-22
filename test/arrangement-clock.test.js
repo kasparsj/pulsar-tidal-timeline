@@ -110,3 +110,26 @@ test('preload ignores an exited interpreter while waiting for the first live ses
   f.sample(0,160)
   assert.deepEqual(f.read(),{cycle:160,pass:2})
 })
+
+test('validated terminal cues stay in view when the half-open playhead exits',()=>{
+  const f=fixture()
+  const Arrangement=require('../lib/arrangement')
+  const view={
+    result:{start:0,cycles:512,cues:[{cycle:0},{cycle:512}]},
+    panel:{isVisible:()=>true},zoom:1,contentWidth:1024,
+    scroll:{scrollLeft:0,clientWidth:1024},clockPosition:{},playhead:{style:{}},
+    getClock:result=>f.clock.read(result),
+    focusCues:cycle=>{view.focus=cycle}
+  }
+  for(const [seq,cycle,focus,hidden] of [[0,511.9,511.9,false],[1,512,512,true],
+    [2,512.2,512,true],[3,0,0,false],[4,513,512,true]]){
+    f.sample(seq,cycle)
+    Arrangement.prototype.updateClock.call(view)
+    assert.equal(view.playhead.hidden,hidden)
+    assert.equal(view.focus,focus)
+  }
+  f.disconnect()
+  Arrangement.prototype.updateClock.call(view)
+  assert.equal(view.playhead.hidden,true)
+  assert.equal(view.focus,0)
+})
