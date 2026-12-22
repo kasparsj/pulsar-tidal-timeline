@@ -5,7 +5,11 @@ const path = require('path')
 const {execFile} = require('child_process')
 const {dispatch, delay} = require('./panel')
 const silentClock = require('./silent-clock')
-const SCHEDULE = {cold:5000,warm:25000,pan:50000,burst:100000,shared:150000,invalid:210000,recovery:235000}
+const phase7 = process.env.P7_SHORT === '1'
+const SCHEDULE = phase7
+  ? {cold:1000,warm:7000,pan:9000,kick:15000,burst:21000,shared:31000,invalid:37000,recovery:40000}
+  : {cold:5000,warm:25000,pan:50000,burst:100000,shared:150000,invalid:210000,recovery:235000}
+const duration = phase7 ? 47000 : 300000
 function append(file,row) {
   fs.appendFileSync(path.join(process.env.P5_OUT,file),JSON.stringify({epochMs:Date.now(),monoMs:performance.now(),...row})+'\n')
 }
@@ -47,6 +51,7 @@ module.exports=async function phase5(root,main,editor) {
   const firstPan='  d2 $ pulseShake # pan "0.4 0.6"'
   const secondPan='  d2 $ pulseShake # pan "0.2 0.8"'
   const originalKick=original.slice(original.indexOf('  d1 $'),original.indexOf('    -- # shape'))
+  const kick2='  d1 $ s "bd*2"\n'
   const kick3='  d1 $ s "bd*3"\n',kick4='  d1 $ s "bd*4"\n'
   const badKick='  d1 notDefinedPhaseFive\n',recoveredKick='  d1 $ s "bd"\n'
   const shared=original.slice(original.indexOf('let pulseShake'),original.indexOf('\n\nresetCycles'))
@@ -72,7 +77,8 @@ module.exports=async function phase5(root,main,editor) {
   await silentClock(root,main,async exercise=>{
     let lastWorker=null
     function worker(){
-      const pid=main?.preload?.worker?.child?.pid||null
+      const active=main?.preload?.worker
+      const pid=active?.snapshot?active.child?.pid||null:null
       if(pid===lastWorker)return
       if(lastWorker)append('events.jsonl',{kind:'worker',pid:lastWorker,active:false})
       if(pid)append('events.jsonl',{kind:'worker',pid,active:true})
@@ -81,6 +87,37 @@ module.exports=async function phase5(root,main,editor) {
     const workers=setInterval(worker,20)
     const resources=setInterval(()=>sampleResources(browserPid),1000)
     const started=performance.now()
+    const launch=main?.preload.launch
+    if(phase7 && main){
+      main.preload.launch=function(...args){
+        const child=launch.apply(this,args)
+        let requestStarted, framed=false
+        function complete(extra){
+          if(requestStarted===undefined)return
+          append('events.jsonl',{kind:'renderer-process',pid:child.pid,
+            elapsedMs:performance.now()-requestStarted,startMonoMs:requestStarted,...extra})
+          requestStarted=undefined
+        }
+        const write=child.stdin.write
+        child.stdin.write=function(...input){
+          if(typeof input[0]==='string' && input[0].endsWith('\n')){
+            framed=true
+            requestStarted=performance.now()
+          }
+          return write.apply(this,input)
+        }
+        const send=child.stdin.end
+        child.stdin.end=function(...input){
+          if(input[0]!==undefined && !framed)requestStarted=performance.now()
+          return send.apply(this,input)
+        }
+        child.stdout.on('data',bytes=>{
+          if(framed && bytes.includes(10))complete({framed:true})
+        })
+        child.once('close',(code,signal)=>complete({code,signal}))
+        return child
+      }
+    }
     const event=(kind,edit,extra={})=>append('events.jsonl',{kind,edit,offsetMs:performance.now()-started,cycle:exercise.cycle(),...extra})
     async function at(edit){
       const offset=SCHEDULE[edit]
@@ -103,9 +140,18 @@ module.exports=async function phase5(root,main,editor) {
       assert.ok(main.arrangement.panel.isVisible())
       assert.ok(main.arrangement.element.querySelector('.ta-canvas').getBoundingClientRect().width>0)
       assert.match(main.arrangement.element.textContent,/playback unverified/i)
+      const ready=performance.now()
       await paint()
+      if(phase7){
+        assert.equal(main.arrangement.result,state().result)
+        assert.equal(main.arrangement.error,state().error)
+        assert.ok(main.arrangement.hits.length)
+        for(const lane of main.arrangement.tracks){
+          assert.equal(lane.events.length,state().result.tracks[lane.lane].length)
+        }
+      }
       worker()
-      event('visible',edit,{elapsedMs:performance.now()-start,reused,status:state().status,error:state().error||null,
+      event('visible',edit,{elapsedMs:performance.now()-start,readyMs:ready-start,reused,status:state().status,error:state().error||null,
         tracks:Object.fromEntries(Object.entries(state().result.tracks).map(([k,v])=>[k,v.length]))})
     }
     const values=(s,lane,param)=>[...new Set(s.result?.tracks[lane]?.map(e=>e.controls[param]?.[1])||[])].sort()
@@ -127,9 +173,16 @@ module.exports=async function phase5(root,main,editor) {
       let start=evaluate('pan',firstPan)
       await visible('pan',start,s=>!s.error && values(s,'d2','pan').join(',')==='0.4,0.6')
       await exercise.verifySend('P5_PAN_RETURNED')
+      if(phase7){
+        await at('kick')
+        replace(originalKick,kick2)
+        start=evaluate('kick',kick2.trimEnd())
+        await visible('kick',start,s=>!s.error && s.result?.tracks.d1.length===320)
+        await exercise.verifySend('P7_KICK_RETURNED')
+      }
       await at('burst')
       replace(firstPan,secondPan)
-      replace(originalKick,kick3)
+      replace(phase7?kick2:originalKick,kick3)
       const group=editor.getText().slice(editor.getText().indexOf('\ndo\n')+1,editor.getText().indexOf(kick3)+kick3.trimEnd().length)
       const groupStart=evaluate('burst-group',group,'eval-multi-line')
       replace(kick3,kick4)
@@ -153,13 +206,15 @@ module.exports=async function phase5(root,main,editor) {
       start=evaluate('recovery',recoveredKick.trimEnd())
       await visible('recovery',start,s=>!s.error && s.result?.tracks.d1.length===160)
       await exercise.verifySend('P5_RECOVERY_RETURNED')
-      await until(()=>performance.now()-started>=300000 && exercise.cycle()>=160,'full-duration rehearsal',95000)
+      await until(()=>performance.now()-started>=duration && exercise.cycle()>=duration/1875,'full-duration rehearsal',95000)
       event('end','rehearsal')
       assert.doesNotMatch(exercise.errors(),/Failed to Stream\.doTick|exception/i)
     }finally{
       clearInterval(workers)
       clearInterval(resources)
+      if(phase7 && main)main.preload.launch=launch
     }
   },true)
-  fs.writeFileSync(path.join(root,'passed.json'),JSON.stringify({mode,pulsar:atom.getVersion(),schedule:SCHEDULE})+'\n')
+  if(main)await atom.packages.deactivatePackage('tidal-timeline')
+  fs.writeFileSync(path.join(root,'passed.json'),JSON.stringify({mode,pulsar:atom.getVersion(),schedule:SCHEDULE,duration})+'\n')
 }

@@ -60,18 +60,23 @@ function fixture(t) {
       child.stderr = new PassThrough()
       child.stdin = new PassThrough()
       child.terms = []
-      child.kill = signal => child.terms.push(signal)
-      let input=''
-      child.stdin.on('data',data => input+=data)
-      const worker = {
-        child, command, args, request:() => JSON.parse(input),
-        finish(result = {start:0,cycles:160,tracks:{d1:[],d2:[]}}) {
-          child.stdout.write(JSON.stringify(result))
-          child.emit('close',0,null)
-        },
-        fail(message) {child.stderr.write(message); child.emit('close',1,null)}
+      let busy=false
+      child.kill = signal => {
+        child.terms.push(signal)
+        if(!busy)child.emit('close',null,signal)
       }
-      workers.push(worker)
+      child.stdin.on('data',input=>{
+        busy=true
+        workers.push({
+          child, command, args, request:() => JSON.parse(input),
+          finish(result = {start:0,cycles:160,tracks:{d1:[],d2:[]}}) {
+            busy=false
+            if(child.terms.length)child.emit('close',0,null)
+            else child.stdout.write(JSON.stringify(result)+'\n')
+          },
+          fail(message) {child.stderr.write(message); child.emit('close',1,null)}
+        })
+      })
       return child
     }
   })
@@ -553,4 +558,59 @@ test('shared Eval preserves the score header used to identify authored cues',()=
   const {changesFor,merge}=require('../lib/submissions')
   const baseline='-- Example · score\nlet riff = s "bd"\nd1 riff'
   assert.equal(merge(baseline,changesFor('let riff = s "sn"')),baseline.replace('bd','sn'))
+})
+
+test('one framed renderer survives split replies and restarts after a truncated response', t=>{
+  const f=fixture(t)
+  f.score.edit('d1 $ s "bd"')
+  f.preload.preload()
+  const child=f.workers[0].child
+  child.stdout.write('{"start":0,"cycles":160,')
+  assert.equal(f.preload.getArrangement().status,'loading')
+  child.stdout.write('"tracks":{"d1":[]}}\n')
+  const valid=f.preload.getArrangement().result
+  f.eval('d1 $ s "cp"')
+  assert.equal(f.workers[1].child,child)
+  child.stdout.write('{"start":')
+  child.emit('close',1,null)
+  assert.equal(f.preload.getArrangement().result,valid)
+  assert.match(f.preload.getArrangement().error,/renderer exited/)
+  f.eval('d1 $ s "hh"')
+  assert.notEqual(f.workers[2].child,child)
+  f.workers[2].finish()
+  assert.equal(f.preload.getArrangement().error,undefined)
+  f.preload.dispose()
+  assert.deepEqual(f.workers[2].child.terms,['SIGTERM'])
+})
+
+test('failed initial preload releases the supervisor even on a complete error frame',t=>{
+  const f=fixture(t)
+  for(const response of [{error:'unsupported score'},{start:0,cycles:160,tracks:{d1:[{n:1e20}]}}]){
+    f.preload.preload()
+    const request=f.workers.at(-1)
+    request.finish(response)
+    assert.equal(f.preload.getArrangement().status,'error')
+    assert.deepEqual(request.child.terms,['SIGTERM'])
+    assert.equal(f.preload.worker,null)
+  }
+})
+
+test('source rejection keeps a warm worker but malformed complete frames retire it before the queue advances',t=>{
+  const f=fixture(t)
+  f.score.edit('d1 $ s "bd"\nd2 $ s "hh"')
+  f.preload.preload()
+  f.workers[0].finish()
+  const valid=f.preload.getArrangement().result
+  f.eval('d1 unknown')
+  f.workers[1].finish({error:'unsupported score'})
+  f.eval('d1 $ s "cp"')
+  assert.equal(f.workers[2].child,f.workers[0].child)
+  f.eval('d2 $ s "sn"')
+  f.workers[2].finish({start:1,cycles:160,tracks:{d1:[]}})
+  assert.equal(f.preload.getArrangement().result,valid)
+  assert.deepEqual(f.workers[2].child.terms,['SIGTERM'])
+  assert.notEqual(f.workers[3].child,f.workers[2].child)
+  assert.match(f.workers[3].request().source,/d1 \$ s "bd"/)
+  f.workers[3].finish()
+  assert.match(f.preload.getArrangement().error,/Invalid arrangement result/)
 })

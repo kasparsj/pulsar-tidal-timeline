@@ -1,5 +1,6 @@
-"""One complete offline arrangement per isolated GHCi invocation."""
+"""Bounded offline arrangements in an isolated GHCi process."""
 import argparse
+from contextlib import contextmanager
 import json
 import math
 from fractions import Fraction
@@ -41,6 +42,13 @@ def _run(script, timeout=30, cancel=None):
     """Private trusted harness only. Never pass score text here."""
     deadline = time.monotonic() + timeout
     _check(deadline, cancel)
+    with interpreter() as execute:
+        return execute(script, deadline, cancel)
+
+
+@contextmanager
+def interpreter():
+    """Sequential trusted scripts only. Retire on interpreter failure."""
     ghci = shutil.which("ghci")
     if not ghci or not os.path.isabs(ghci):
         raise RuntimeError("expected installed ghci on an absolute PATH")
@@ -48,40 +56,61 @@ def _run(script, timeout=30, cancel=None):
         root = Path(work)
         env = dict(PATH=os.environ["PATH"], HOME=str(Path.home()),
                    TMPDIR=work, LANG="en_US.UTF-8", GHC_ENVIRONMENT="-")
-        with (root / "input").open("w+b") as inp, (root / "output").open("w+b") as out, \
-                (root / "errors").open("w+b") as err:
-            inp.write(script.encode())
-            inp.seek(0)
+        with (root / "output").open("w+b") as out, (root / "errors").open("w+b") as err:
             proc = subprocess.Popen(
                 [sys.executable, "-I", "-S", "-c", _LAUNCH, str(MAX_OUTPUT),
                  ghci, "-ignore-dot-ghci", "-v0", "-package-env", "-",
                  "+RTS", "-M384m", "-K16m", "-RTS"],
-                cwd=work, env=env, stdin=inp, stdout=out, stderr=err,
+                cwd=work, env=env, stdin=subprocess.PIPE, stdout=out, stderr=err,
                 start_new_session=True)
-            try:
-                while proc.poll() is None:
+
+            initialized = False
+
+            def execute(script, deadline, cancel):
+                nonlocal initialized
+                if script.startswith(_HEADER):
+                    if initialized:
+                        script = script[len(_HEADER):]
+                    initialized = True
+                _check(deadline, cancel)
+                # Rewind the shared descriptor only after the flush barrier.
+                out.seek(0)
+                out.truncate()
+                marker = root / "finished"
+                marker.unlink(missing_ok=True)
+                (root / "input").write_text(script, encoding="utf-8")
+                proc.stdin.write(b':script input\nimport qualified System.IO as ArrIO\n'
+                                 b'ArrIO.hFlush ArrIO.stdout >> writeFile "finished" ""\n')
+                proc.stdin.flush()
+                while proc.poll() is None and not marker.exists():
                     _check(deadline, cancel)
-                    time.sleep(0.01)
+                    time.sleep(0.005)
+                _check(deadline, cancel)
+                if any(os.fstat(f.fileno()).st_size >= MAX_OUTPUT for f in (out, err)):
+                    raise RuntimeError("worker output limit exceeded")
+                if proc.poll() is not None or os.fstat(err.fileno()).st_size:
+                    err.seek(0)
+                    diagnostic = err.read(1500).decode(errors="replace").strip()
+                    raise RuntimeError(f"GHCi failed ({proc.returncode}) {diagnostic}")
+                out.seek(0)
+                return out.read().decode()
+
+            try:
+                yield execute
             finally:
                 try:
                     os.killpg(proc.pid, signal.SIGKILL)
                 except ProcessLookupError:
                     pass
                 proc.wait()
-            _check(deadline, cancel)
-            if any(os.fstat(f.fileno()).st_size >= MAX_OUTPUT for f in (out, err)):
-                raise RuntimeError("worker output limit exceeded")
-            err.seek(0)
-            diagnostic = err.read(1500).decode(errors="replace").strip()
-            if proc.returncode or diagnostic:
-                raise RuntimeError(f"GHCi failed ({proc.returncode}) {diagnostic}")
-            out.seek(0)
-            return out.read().decode()
+                proc.stdin.close()
 
 
 _HEADER = r"""
 :set -XOverloadedStrings -XNoMonomorphismRestriction
 import Sound.Tidal.Context
+import qualified System.IO as ArrIO
+ArrIO.hSetBuffering ArrIO.stdout (ArrIO.BlockBuffering Nothing)
 import qualified Data.Map.Strict as M
 import qualified Data.List as L
 import qualified Data.Ratio as R
@@ -184,7 +213,18 @@ def _clip(event, start, end):
     return dict(event, part=[[lo.numerator, lo.denominator], [hi.numerator, hi.denominator]])
 
 
-def arrangement(source, setup, start, cycles, *, scores=None, timeout=30, cancel=None):
+def _dependencies(expr, definitions):
+    needed = set(score.TOKEN.findall(expr))
+    used = []
+    for line in reversed(definitions):
+        if line.startswith("let arrLocal_") and line.split()[1] in needed:
+            used.append(line)
+            needed.update(score.TOKEN.findall(line))
+    return tuple(used)
+
+
+def arrangement(source, setup, start, cycles, *, scores=None, timeout=30, cancel=None,
+                execute=None, cache=None):
     """Render a bounded single preview or the reviewed four-score itinerary."""
     _range(start, cycles, timeout)
     deadline = time.monotonic() + timeout
@@ -213,6 +253,11 @@ def arrangement(source, setup, start, cycles, *, scores=None, timeout=30, cancel
     # another score can bind a shared definition with the same name.
     commands = [_HEADER]
     queries = []
+    # Only reuse raw rows from the last successful independent preview.
+    # Recheck definitions even when none of their callers changed.
+    reuse = cache is not None and not combined and not stateful
+    keys = {}
+    hits = {}
     tracks = {}
     cues = []
 
@@ -222,8 +267,15 @@ def arrangement(source, setup, start, cycles, *, scores=None, timeout=30, cancel
         if hi - lo > 4096:
             raise ValueError("state replay exceeds 4096 cycles")
         ident = f"arrQuery{len(queries)}"
-        commands.append(f'let {ident} = queryArc ({expr} :: ControlPattern) (Arc {lo} {hi})'
-                        if hi > lo else f'let {ident} = const ([] :: [Event ValueMap]) ({expr} :: ControlPattern)')
+        command = (f'let {ident} = queryArc ({expr} :: ControlPattern) (Arc {lo} {hi})'
+                   if hi > lo else f'let {ident} = const ([] :: [Event ValueMap]) ({expr} :: ControlPattern)')
+        if reuse:
+            key = (command, _dependencies(expr, programs[0][0]))
+            keys[ident] = key
+            if key in cache:
+                hits[ident] = cache[key]
+        if ident not in hits:
+            commands.append(command)
         queries.append((ident, lane, cue))
 
     def action(cycle, kind, lane=None, expr=None):
@@ -279,13 +331,25 @@ def arrangement(source, setup, start, cycles, *, scores=None, timeout=30, cancel
                         ",".join(f'zip (zip (repeat "{ident}") [0 :: Int ..]) {ident}' for ident, _, _ in queries) + "])")
         commands.append("let arrResolved = L.sortOn fst (zip (map fst arrTagged) (snd (resolveState M.empty (map snd arrTagged))))")
     for ident, _, _ in queries:
+        if ident in hits:
+            continue
         events = f'map snd (filter ((== "{ident}") . fst . fst) arrResolved)' if stateful else ident
         commands.append(f'putStrLn (arrPair "{ident}" (arrArray (map arrEvent ({events}))))')
     commands.append('putStrLn "DONE"')
-    rows = _run("\n".join(commands) + "\n", deadline - time.monotonic(), cancel).splitlines()
-    if len(rows) != len(queries) + 1 or rows[-1] != "DONE":
+    script = "\n".join(commands) + "\n"
+    raw = (execute(script, deadline, cancel) if execute else
+           _run(script, deadline - time.monotonic(), cancel))
+    if len(raw.encode()) + sum(len(line.encode()) + 1 for line in hits.values()) >= MAX_OUTPUT:
+        raise RuntimeError("worker output limit exceeded")
+    rows = raw.splitlines()
+    if len(rows) + len(hits) != len(queries) + 1 or rows[-1] != "DONE":
         raise RuntimeError("incomplete arrangement")
-    for (expected, lane, cue), line in zip(queries, rows):
+    fresh = iter(rows)
+    updated = {}
+    for expected, lane, cue in queries:
+        line = hits[expected] if expected in hits else next(fresh)
+        if reuse:
+            updated[keys[expected]] = line
         ident, events = json.loads(line, parse_constant=_reject_constant)
         if ident != expected:
             raise RuntimeError("unexpected worker query")
@@ -298,6 +362,9 @@ def arrangement(source, setup, start, cycles, *, scores=None, timeout=30, cancel
     result = dict(start=start, cycles=cycles, tracks=tracks)
     if cues or combined or programs[0][2] in (0, 3):
         result["cues"] = sorted(cues, key=lambda cue: cue["cycle"])
+    if cache is not None:
+        cache.clear()
+        cache.update(updated)
     return result
 
 
