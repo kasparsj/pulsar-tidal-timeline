@@ -1,0 +1,15 @@
+# Offline Tidal arrangement
+
+From the checkout root on this POSIX host, use Python 3.9+ and the existing GHCi 9.6.7 with Tidal 1.9.5 on PATH.
+
+```sh
+D="$HOME/Work2/TidalCycles/projects/homo_deus/chaoslab14/ten-sections"
+python3 -B arrangement/render.py "$D/02.tidal" --setup "$D/00-setup.tidal" --start 0 --cycles 160
+python3 -B -m unittest discover -s arrangement -v
+```
+
+Set `--start 160` for the absolute version. Standard output is one JSON object with start, cycles and tracks. Each assigned d1–d16 key holds an array, empty for an explicit rest. Unassigned lanes are absent. The query covers [start, start + cycles) in absolute cycles. Each event has whole (nullable) and part arcs with two [numerator, denominator] endpoints, plus controls keyed by name with [Tidal constructor, value] pairs. VS, VI, VF, VN, VB and VR represent string, integer, float, note, Boolean and rational. Preserve coincident events and fragments. The array follows stock query order. Errors exit nonzero without returning a partial arrangement.
+
+The parser accepts a finite subset of Tidal. Use single assignments at top level or in a flat do block, preceding simple let bindings, the setup sec form, quoted mini-notation and the vocabulary in score.py. It recognizes and discards complete resetCycles and specific numeric transport/setup statements. Unknown forms, repeated lanes and helper drift are errors. All five local helper files listed in score.HELPERS are required and checked by SHA-256 on every run. Only reviewed functions, grids, constants and parameter constructors are regenerated. Changes to those files require manual review and updated pins. No startup or artist scripts are loaded. The tests require the original local score and setup and make edits in memory.
+
+Use Ctrl-C or SIGTERM to cancel the CLI, or pass a threading.Event as cancel to render.render. The worker runs in a temporary directory and separate process group with startup scripts disabled. The supervisor enforces a 30-second maximum render deadline (lower with --timeout), 25 CPU seconds per worker process, 384 MiB GHC heap, 16 MiB stack and 8 MiB per output file. Inputs are limited to 256 KiB each and spans to 1–4096 whole cycles. Dense scores may hit limits. Use a trusted local interpreter, package database and PATH. This is process isolation with a closed source vocabulary, without an OS sandbox or a total host memory guarantee. The private _run function executes trusted harness code only. No live stream, playback or hardware behavior is tested.
