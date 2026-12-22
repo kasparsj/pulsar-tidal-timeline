@@ -12,7 +12,7 @@ See where the kick, snare and hats land against the moving playhead in Pulsar. T
 
 You need working **tidalcycles 4.3.0** in Pulsar 1.133.1 on Apple silicon macOS. Use the default interpreter with **GHCi 9.6.7**, directly or under one verified supervisor, and a stream named `tidal`. Both Tidal and tidal-core must be **1.10.1 or later**. Keep GHC2021, OverloadedStrings and the full Prelude. The standalone listener is unsupported.
 
-[RC3](https://github.com/kasparsj/pulsar-tidal-timeline/releases/tag/v0.2.0-rc.3) keeps observed clips visible as the preview moves forward.
+[RC4](https://github.com/kasparsj/pulsar-tidal-timeline/releases/tag/v0.2.0-rc.4) adds offline arrangements and refresh on ordinary editor Eval.
 
 ## Preload an offline arrangement
 
@@ -20,11 +20,11 @@ Open a named `.tidal` score beside `00-setup.tidal` and run **Tidal Timeline: Pr
 
 Set **Arrangement Start** and **Arrangement Cycles** in package settings (defaults 0 and 160). Once loaded, the offline arrangement panel shows all assigned tracks across the full span, with absolute cycle markers at 16-cycle boundaries, event density, sample names where available, and explicit rest lanes. Zoom in to inspect event fragments and scroll to navigate. Fit the span or tracks to the available space. Click an event or its lane label to locate the corresponding assignment in the active score.
 
-For the four numbered scores, **Tidal Timeline: Preload Composition** reads 01–04 together from the same directory. Set start to 0 and cycles to 512 for the whole itinerary. Manual cues show the intended changes, including the staggered handover, one-shots and final stops. The command does not send anything to Tidal. Reload the composition after edits or Eval. Use the individual arrangement command for automatic refresh and source navigation.
+For the four numbered scores, **Tidal Timeline: Preload Composition** reads 01–04 together from the same directory. Set start to 0 and cycles to 512 for the whole itinerary. Manual cues show the intended changes, including the staggered handover, one-shots and final stops. The command does not send anything to Tidal. Switch among the four unchanged tabs without losing the manual plan. Eval marks a submission and leaves this plan intact. After a score edit, use **Reload composition** to render all four inputs again. The cue strip highlights the nearest group to the visible cyan clock line or the zoomed viewport center. Gold marks manual actions. At 480, stop d3–7, d9 and d10 first, then d1 and d2. Keep d8 until 512. The clock line disappearing sends no stop. Lane counts show onsets / fragments. Use the individual arrangement command for automatic refresh and source navigation.
 
 After one successful single-score preload, editing the score keeps the prior render visible and marks it Edited. Use your ordinary TidalCycles Eval command to submit a lane, multiline expression, selection or supported `do` block. Timeline automatically refreshes the submitted composition across the existing span. Shared definition submissions also recalculate the affected lanes. Edits that have not been submitted stay out of automatic renders. The panel retains its zoom, scroll and Clock playhead.
 
-**Playback unverified** applies to every rendered lane. The arrangement describes the most recent composition submitted through the supported editor Eval path and successfully rendered offline. GHCi acceptance, custom writer side effects and audible output are unverified. If a submission cannot be rendered, the prior arrangement stays visible with an error. Submit a corrected expression to try again.
+**Playback unverified** applies to every rendered lane. After a single-score refresh the arrangement describes the most recent composition submitted through the supported editor Eval path and successfully rendered offline. GHCi acceptance, custom writer side effects and audible output are unverified. If a submission cannot be rendered, the prior arrangement stays visible with an error. Submit a corrected expression to try again.
 
 Assignment navigation remains disabled while the displayed source differs from the editor. Changing score, path, setup, helper revision, range or established Tidal session invalidates the arrangement. Preload again for the new inputs. Use **Tidal Timeline: Cancel Preload** to cancel a pending render.
 
@@ -38,7 +38,7 @@ Run `bash test/preload-host.sh` without the flag to execute the automated silent
 
 ## From boot to your first track
 
-1. [Prepare a disposable shell and silent boot](docs/installation.md). For the exact RC3 build, follow [archive installation](docs/installation.md#rc3-archives-instead-of-ppm) instead of running ppm. For the latest development branch, run this in the disposable shell only.
+1. [Prepare a disposable shell and silent boot](docs/installation.md). For the exact RC4 build, follow [archive installation](docs/installation.md#rc4-archives-instead-of-ppm) instead of running ppm. For the latest development branch, run this in the disposable shell only.
 
    ```sh
    ppm install kasparsj/pulsar-tidal-timeline -b main

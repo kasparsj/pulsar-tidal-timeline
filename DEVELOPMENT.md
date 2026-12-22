@@ -20,7 +20,7 @@ python3 test/r1/audit.py "$out/build" "$out/check"
 
 The archive checks run Timeline alone and with Clock in both activation orders. Use the resulting archives in `$out/build` for [isolated installation](docs/installation.md). Keep logs, session data and captures private. These checks do not qualify live timing.
 
-Run the gates separately if one fails. The Node suite includes historical fixtures such as `test/haskell/checks.ghci` that still expect `TLInternalScore`. Record failures separately from the archive smoke tests. Set `GHC_ENVIRONMENT` explicitly when the default differs from the supported pair. Check that `-package tidal-core` selects the same core.
+Run the gates separately if one fails. Run `python3 -B -m unittest discover -s arrangement -v` and `bash test/preload-host.sh` separately with the pinned local inputs. The host test uses a disposable home and silent stream. Set `GHC_ENVIRONMENT` explicitly when the default differs from the supported pair. Check that `-package tidal-core` selects the same core. If multiple builds of that version exist, use a private copy of the package database with only the matching build, run `ghc-pkg recache` on that copy and point a copied environment file at it.
 
 ## README captures
 

@@ -1,3 +1,7 @@
+# 0.2.0-rc.4 · Offline arrangements
+
+Preview a supported score and refresh submitted lanes with ordinary TidalCycles Eval. The renderer reuses a bounded interpreter and unchanged stateless queries. Compare onsets and fragments in each lane. The four-score view follows manual cue groups across 512 cycles and stays open across unchanged numbered tabs. Changes to the score require an explicit composition reload. Submissions do not confirm playback. Use a silent, isolated profile only.
+
 # 0.2.0-rc.3 · Observed clip history
 
 Pan back within the current pass to inspect up to 512 previous cycles. Underlined clips show the last observed samples and rests, including live edits. Skipped forecasts stay unknown. Hush clears the current preview while earlier observations remain visible. Timeline makes no additional Tidal queries. Isolated rehearsal only.
