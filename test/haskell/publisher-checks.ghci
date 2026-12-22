@@ -55,7 +55,10 @@ isPrivate path directory = do
 separate :: TLInternalTimeline -> IO TLInternalTimeline
 separate (TLInternalTimeline st b) = do
   mv <- newMVar M.empty
-  return (TLInternalTimeline st {sPMapMV=mv} b)
+  -- Freeze controls as well as lanes. The unrelated silent scheduler updates
+  -- its own state every frame, which otherwise races snapshot verification.
+  controls <- newMVar M.empty
+  return (TLInternalTimeline st {sPMapMV=mv,sStateMV=controls} b)
 
 {-# NOINLINE weakPattern #-}
 weakPattern :: Stream -> IO (Weak ControlPattern)
@@ -310,8 +313,8 @@ benchmark = do
   _ <- readMVar (sPMapMV (tlInternalStream tl)) >>= E.evaluate . M.size
   p <- tlInternalPubNew tl root
   name <- tlInternalPubStart p
-  writeFile "selection.tmp" name
-  renameFile "selection.tmp" "selection"
+  writeFile "benchmark.tmp" name
+  renameFile "benchmark.tmp" "benchmark.ready"
   waitFor "reader attached" (doesFileExist "attached")
   begin <- getCPUTime
   (t0,r0) <- tlInternalPubStats p

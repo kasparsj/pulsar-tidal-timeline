@@ -45,6 +45,12 @@ ProofTidal.streamReplace tidal 1 (ProofTidal.s "arpy")
 proofRows "ordinary replacement clears rows" ["\"tracks\":[]"]
 t3 "<sn!4>"
 proofRows "unknown previous rows not inherited" ["\"tracks\":[{\"id\":3,", "[\"sn\",0.0]"]
+t3 (ProofTidal.s (ProofPrelude.pure "kick_1./-"))
+proofRows "allowed punctuation" ["[\"kick_1./-\",0.0]"]
+t3 (ProofTidal.s (ProofPrelude.pure "café"))
+proofRows "non-ASCII is unknown" ["\"cycles\":[null"]
+t3 (ProofTidal.s (ProofPrelude.pure "unsafe!"))
+proofRows "other punctuation is unknown" ["\"cycles\":[null"]
 ProofTidal.streamAll tidal (ProofTidal.fast 2)
 proofRows "unknown global transform clears rows" ["\"tracks\":[]"]
 timelineStop
