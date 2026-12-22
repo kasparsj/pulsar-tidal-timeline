@@ -493,3 +493,64 @@ test('identical evaluation drains without a pending refresh or unnecessary worke
   assert.equal(f.preload.getArrangement().result,result)
   assert.equal(f.workers.length,1)
 })
+
+test('composition preload captures all four siblings and invalidates on other buffer and disk edits', t=>{
+  const f=fixture(t)
+  const dir=path.dirname(f.score.getPath())
+  for(const name of ['01','03','04'])fs.writeFileSync(path.join(dir,name+'.tidal'),'d1 $ s "'+name+'"')
+  const machine=f.open(path.join(dir,'03.tidal'),'d1 $ s "modified"')
+  f.preload.preload(true)
+  const request=f.workers[0].request()
+  assert.deepEqual(request.scores,['d1 $ s "01"',f.score.getText(),machine.getText(),'d1 $ s "04"'])
+  f.workers[0].finish({start:0,cycles:160,tracks:{d1:[]},
+    cues:[{cycle:160,action:'stop',lane:'d1'}]})
+  assert.equal(f.preload.getArrangement().composition,true)
+  assert.ok(Object.isFrozen(f.preload.getArrangement().result.cues[0]))
+  machine.edit('d1 $ s "different"')
+  assert.equal(f.preload.getArrangement().status,'stale')
+  f.preload.preload(true)
+  f.workers[1].finish()
+  fs.writeFileSync(path.join(dir,'04.tidal'),'d1 z')
+  assert.equal(f.preload.getArrangement().status,'stale')
+  f.preload.preload(true)
+  f.workers[2].finish()
+  f.eval('d1 $ s "bd"')
+  assert.equal(f.preload.getArrangement().status,'stale')
+  assert.equal(f.workers.length,3)
+})
+
+test('repeated lane and mixed one-shot submissions match authored occurrence and retain other material',()=>{
+  const {changesFor,merge,editedAfterSubmission}=require('../lib/submissions')
+  const source='do\n  d3 z\nd8 $ s "juno"\nonce $ s "wind"\ndo\n  d8 z\n  once $ s "wind" # gain 0\n  once $ s "bugs" # gain 0'
+  const edit=source.replace('d8 $ s "juno"','d8 $ s "new"').replace('once $ s "wind"','once $ s "pending"')
+  const range=(start,end=start)=>({start:{row:start,column:0},end:{row:end,column:100}})
+  const changed=merge(source,changesFor('d8 $ s "new"',edit,range(2)))
+  assert.equal(changed,source.replace('d8 $ s "juno"','d8 $ s "new"'))
+  assert.deepEqual(editedAfterSubmission(source,changed,['d3','d8']),['d8'])
+  const final=edit.replace('d8 z','d8 silence').replace('bugs" # gain 0','bugs" # gain 0.1')
+  const updated=merge(changed,changesFor(final.split('\n').slice(4).join('\n'), final, range(4,7)))
+  assert.match(updated,/d8 \$ s "new"\nonce \$ s "wind"/)
+  assert.match(updated,/do\n  d8 silence\n  once \$ s "wind" # gain 0\n  once \$ s "bugs" # gain 0.1$/)
+  assert.throws(()=>changesFor('d8 $ s "new"',edit,range(5)),/Ambiguous/)
+  assert.throws(()=>merge(source,changesFor('d8 z')),/Ambiguous/)
+  assert.throws(()=>merge(source,changesFor('d8 $ s "new"',edit.replace('  d3 z','  d4 z'),range(2))),/structural/)
+})
+
+test('invalid manual cue data fails without publishing a partial arrangement',t=>{
+  const f=fixture(t)
+  f.preload.preload()
+  f.workers[0].finish({start:0,cycles:160,tracks:{d1:[]},cues:[{cycle:161,action:'stop',lane:'d1'}]})
+  assert.equal(f.preload.getArrangement().status,'error')
+  assert.match(f.preload.getArrangement().error,/Invalid arrangement cues/)
+})
+
+test('unrelated malformed pending editor code does not prevent unique ordinary Eval',()=>{
+  const {changesFor,merge}=require('../lib/submissions')
+  assert.equal(merge('d1 z\nd2 z',changesFor('d1 $ s "bd"','d1 $ s "bd"\ndo\n')),'d1 $ s "bd"\nd2 z')
+})
+
+test('shared Eval preserves the score header used to identify authored cues',()=>{
+  const {changesFor,merge}=require('../lib/submissions')
+  const baseline='-- Example · score\nlet riff = s "bd"\nd1 riff'
+  assert.equal(merge(baseline,changesFor('let riff = s "sn"')),baseline.replace('bd','sn'))
+})

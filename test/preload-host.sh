@@ -47,7 +47,7 @@ cp -R "$HOME/.ghc/aarch64-darwin-9.6.7/package.conf.d" "$profile/.ghc/aarch64-da
 archive=$(npm pack --silent --offline --ignore-scripts --pack-destination "$profile")
 tar -xzf "$profile/$archive" -C "$profile"
 mkdir -p "$profile/score"
-cp "$PRELOAD_SCORE" "$setup" "$profile/score/"
+cp "$setup" "$(dirname "$PRELOAD_SCORE")"/0{1,2,3,4}.tidal "$profile/score/"
 export PRELOAD_SCORE="$profile/score/02.tidal"
 echo "$score_hash  $PRELOAD_SCORE" | shasum -a 256 -c -
 if [[ "${1:-}" != "--review" ]]; then

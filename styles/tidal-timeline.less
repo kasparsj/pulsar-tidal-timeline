@@ -132,6 +132,10 @@
   .ta-playhead { position: absolute; z-index: 2; pointer-events: none; width: 2px; background: #ffd682; }
   .ta-legend { display: flex; flex-wrap: wrap; align-items: center; gap: 7px 15px; color: #aab9cc; font-size: 10px; margin-top: 6px; }
   .ta-legend span:not(.ta-instruction):before { content: ''; width: 8px; height: 8px; display: inline-block; margin-right: 5px; border-radius: 1px; background: #68c6bd; }
+  .ta-manual-cues { display: flex; align-items: center; gap: 7px; overflow-x: auto; margin-top: 6px; font-size: 11px; color: #ffcb73; }
+  .ta-manual-cues[hidden] { display: none; }
+  .ta-manual-cues strong, .ta-cue { flex: 0 0 auto; }
+  .ta-cue { padding: 3px 6px; border: 1px solid #9c7945; border-radius: 2px; }
   .ta-legend .ta-held-key:before { opacity: .43; }
   .ta-legend .ta-unknown-key:before { background: #dba1f0 !important; }
   .ta-legend .ta-rest-key:before { background: #18212d !important; border: 1px solid #526276; }

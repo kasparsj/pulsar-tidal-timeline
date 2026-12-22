@@ -2,6 +2,7 @@
 import argparse
 import json
 import math
+from fractions import Fraction
 import os
 from pathlib import Path
 import shutil
@@ -98,7 +99,6 @@ let arrVal (VS x) = arrPair "VS" (show x)
     arrVal _ = error "unsupported control"
 :}
 let arrEvent e = arrArray [maybe "null" arrArc (whole e), arrArc (part e), arrArray [arrPair k (arrVal v) | (k,v) <- M.toAscList (value e)]]
-let arrLane k a p = putStrLn (arrPair k (arrArray (map arrEvent (queryArc (p :: ControlPattern) a))))
 """
 
 
@@ -106,38 +106,211 @@ def _reject_constant(value):
     raise ValueError(f"nonfinite control: {value}")
 
 
-def render(source, setup, start, cycles, *, timeout=30, cancel=None):
-    """Return all lanes or raise. cancel may be a threading.Event."""
+# Reviewed cue identities. Group numbers refer to flat do blocks, and the
+# occurrence order distinguishes the repeated actions in the ending.
+_AUTHORED = ("EMERGENCE", "PULSE", "MACHINE", "DISSOLUTION")
+_LAYOUTS = (
+    [("once", 0), ("once", 0)] + [(f"d{i}", 0) for i in (10, 7, 2, 1, 6, 3, 4, 5, 8, 9)],
+    [(f"d{i}", 1) for i in (2, 1, 3, 6, 7, 8, 4, 5, 9, 10)],
+    [(f"d{i}", 0) for i in range(1, 11)],
+    [(f"d{i}", 1) for i in (3, 4, 5, 6, 7, 9, 10)] +
+    [("d8", 0), ("d1", 2), ("d2", 2), ("once", 0), ("once", 0),
+     ("d8", 3), ("once", 3), ("once", 3)],
+)
+_MACHINE_SWAPS = dict(zip((f"d{i}" for i in range(1, 11)),
+                          (318, 322, 313, 326, 328, 315, 331, 336, 340, 344)))
+
+
+def _authored(source, entries, uses_state, expected=None):
+    kind = None
+    for line in source.splitlines():
+        title = line.strip()
+        if title and not title.startswith("--"):
+            break
+        for i, name in enumerate(_AUTHORED):
+            if title.startswith(f"-- {name} ·"):
+                if kind is not None:
+                    raise ValueError("ambiguous authored score title")
+                kind = i
+    layout = [(key, group) for key, _, group in entries]
+    if kind != 2 and layout == _LAYOUTS[2] and uses_state:
+        raise ValueError("expected Machine title for state replay")
+    if expected is not None and kind != expected:
+        raise ValueError(f"expected authored score {expected + 1}")
+    if kind is not None and (expected is not None or kind in (0, 2, 3)):
+        if layout != _LAYOUTS[kind]:
+            raise ValueError("ambiguous authored cue layout")
+        if kind == 3:
+            for index in (0, 1, 2, 3, 4, 5, 6, 8, 9, 12):
+                if entries[index][1] not in ("z", "silence"):
+                    raise ValueError("authored stop must be silence")
+        shots = [expr for key, expr, _ in entries if key == "once"]
+        samples = ["hd_wind", "hd_crickets", "hd_crickets", "hd_wind"]
+        if any(not (expr == f's "{sample}"' or expr.startswith(f's "{sample}" # '))
+               or 's' in expr[len(f's "{sample}"'):].split()
+               for expr, sample in zip(shots, samples)):
+            raise ValueError("ambiguous authored one-shot identity")
+    return kind
+
+
+def _uses_state(definitions, entries):
+    # Local definitions are emitted in dependency order. TOKEN keeps quoted
+    # mini-notation intact, even if a sample happens to name a helper.
+    names = {"hdfromseq"}
+    for line in definitions:
+        if line.startswith("let arrLocal_") and not names.isdisjoint(score.TOKEN.findall(line)):
+            names.add(line.split()[1])
+    return any(not names.isdisjoint(score.TOKEN.findall(expr)) for _, expr, _ in entries)
+
+
+def _range(start, cycles, timeout):
     if type(start) is not int or not 0 <= start <= 10**9:
         raise ValueError("start must be an integer in 0..1000000000")
     if type(cycles) is not int or not 1 <= cycles <= 4096:
         raise ValueError("cycles must be an integer in 1..4096")
     if not math.isfinite(timeout) or not 0 < timeout <= 30:
         raise ValueError("timeout must be in (0,30]")
+
+
+def _event(w, p, c):
+    return dict(whole=w, part=p, controls=dict(c))
+
+
+def _clip(event, start, end):
+    lo, hi = (Fraction(*point) for point in event["part"])
+    lo, hi = max(lo, start), min(hi, end)
+    if lo >= hi:
+        return None
+    return dict(event, part=[[lo.numerator, lo.denominator], [hi.numerator, hi.denominator]])
+
+
+def arrangement(source, setup, start, cycles, *, scores=None, timeout=30, cancel=None):
+    """Render a bounded single preview or the reviewed four-score itinerary."""
+    _range(start, cycles, timeout)
     deadline = time.monotonic() + timeout
-    _check(deadline, cancel)
-    definitions, lanes = score.compile_score(source, setup)
-    commands = [_HEADER, *definitions]
-    for lane, expr in lanes.items():
-        commands.append(f'arrLane "{lane}" (Arc {start} {start + cycles}) ({expr})')
+    end = start + cycles
+    combined = scores is not None
+    if combined and (not isinstance(scores, list) or len(scores) != 4 or
+                     not all(isinstance(item, str) for item in scores)):
+        raise ValueError("composition requires four score sources")
+    programs = []
+    stateful = False
+    for index, text in enumerate(scores if combined else [source]):
+        _check(deadline, cancel)
+        definitions, entries = score.compile_program(text, setup)
+        uses_state = _uses_state(definitions, entries)
+        stateful |= uses_state
+        kind = _authored(text, entries, uses_state, index if combined else None)
+        if not combined and kind not in (0, 3):
+            seen = set()
+            for key, _, _ in entries:
+                if key == "once" or key in seen:
+                    raise ValueError("ambiguous statement without authored cue schedule")
+                seen.add(key)
+        programs.append((definitions, entries, kind))
+
+    # Each query is tagged with a unique row identifier and captured before
+    # another score can bind a shared definition with the same name.
+    commands = [_HEADER]
+    queries = []
+    tracks = {}
+    cues = []
+
+    def query(expr, lo, hi, *, cue=None, lane=None):
+        if lane is not None:
+            tracks.setdefault(lane, [])
+        if hi - lo > 4096:
+            raise ValueError("state replay exceeds 4096 cycles")
+        ident = f"arrQuery{len(queries)}"
+        commands.append(f'let {ident} = queryArc ({expr} :: ControlPattern) (Arc {lo} {hi})'
+                        if hi > lo else f'let {ident} = const ([] :: [Event ValueMap]) ({expr} :: ControlPattern)')
+        queries.append((ident, lane, cue))
+
+    def action(cycle, kind, lane=None, expr=None):
+        if not (start <= cycle < end or cycle == 512 == end):
+            if expr is not None:
+                query(f"rotR {cycle} ({expr})", cycle,
+                      cycle + 1 if stateful and cycle < start else cycle)
+            return
+        cue = dict(cycle=cycle, action=kind)
+        if lane is not None:
+            cue["lane"] = lane
+        if expr is not None:
+            cue["events"] = []
+            query(f"rotR {cycle} ({expr})", cycle, cycle + 1, cue=cue)
+        cues.append(cue)
+
+    for definitions, entries, kind in programs:
+        commands.extend(definitions)
+        once_index = 0
+        for index, (lane, expr, _) in enumerate(entries):
+            if lane == "once":
+                cycle = ((0, 16) if kind == 0 else (488, 504, 512, 512))[once_index]
+                once_index += 1
+                action(cycle, "once", expr=expr)
+                continue
+            if kind == 3:
+                tracks.setdefault(lane, [])
+                if index == 7:
+                    lo, hi = 468, 512
+                    action(lo, "replace", lane)
+                else:
+                    action(512 if index == 12 else 480, "stop", lane)
+                    continue
+            elif combined:
+                if kind == 0:
+                    lo, hi = 0, 160
+                elif kind == 1:
+                    lo, hi = 160, _MACHINE_SWAPS[lane]
+                    action(lo, "replace" if expr not in ("z", "silence") else "stop", lane)
+                else:
+                    lo, hi = _MACHINE_SWAPS[lane], 468 if lane == "d8" else 480
+                    action(lo, "replace" if expr not in ("z", "silence") else "stop", lane)
+            else:
+                lo = 320 if kind == 2 and start >= 320 else 0
+                hi = end
+            lo = lo if stateful else max(lo, start)
+            query(expr, lo, min(end, hi), lane=lane)
+
+    if stateful:
+        # Stock resolveState consumes events in their supplied order. Sort by
+        # part onset across lanes so a shared state key advances in time.
+        commands.append(r"let arrTagged = L.sortOn (\(_, e) -> case part e of Arc a _ -> a) (concat [" +
+                        ",".join(f'zip (zip (repeat "{ident}") [0 :: Int ..]) {ident}' for ident, _, _ in queries) + "])")
+        commands.append("let arrResolved = L.sortOn fst (zip (map fst arrTagged) (snd (resolveState M.empty (map snd arrTagged))))")
+    for ident, _, _ in queries:
+        events = f'map snd (filter ((== "{ident}") . fst . fst) arrResolved)' if stateful else ident
+        commands.append(f'putStrLn (arrPair "{ident}" (arrArray (map arrEvent ({events}))))')
     commands.append('putStrLn "DONE"')
     rows = _run("\n".join(commands) + "\n", deadline - time.monotonic(), cancel).splitlines()
-    if len(rows) != len(lanes) + 1 or rows[-1] != "DONE":
+    if len(rows) != len(queries) + 1 or rows[-1] != "DONE":
         raise RuntimeError("incomplete arrangement")
-    result = {}
-    for expected, line in zip(lanes, rows):
-        lane, events = json.loads(line, parse_constant=_reject_constant)
-        if lane != expected:
-            raise RuntimeError("unexpected worker lane")
-        result[lane] = [dict(whole=w, part=p, controls=dict(c)) for w, p, c in events]
+    for (expected, lane, cue), line in zip(queries, rows):
+        ident, events = json.loads(line, parse_constant=_reject_constant)
+        if ident != expected:
+            raise RuntimeError("unexpected worker query")
+        if cue is not None:
+            cue["events"] = [_event(*event) for event in events]
+        elif lane is not None:
+            tracks[lane].extend(clipped for event in events
+                                if (clipped := _clip(_event(*event), start, end)) is not None)
         _check(deadline, cancel)
+    result = dict(start=start, cycles=cycles, tracks=tracks)
+    if cues or combined or programs[0][2] in (0, 3):
+        result["cues"] = sorted(cues, key=lambda cue: cue["cycle"])
     return result
+
+
+def render(source, setup, start, cycles, *, timeout=30, cancel=None):
+    """Return all lanes or raise. cancel may be a threading.Event."""
+    return arrangement(source, setup, start, cycles, timeout=timeout, cancel=cancel)["tracks"]
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("score", type=Path)
     parser.add_argument("--setup", type=Path)
+    parser.add_argument("--composition", action="store_true", help="render 01–04 siblings as one itinerary")
     parser.add_argument("--start", type=int, default=0)
     parser.add_argument("--cycles", type=int, required=True)
     parser.add_argument("--timeout", type=float, default=30)
@@ -146,10 +319,15 @@ def main():
     for sig in (signal.SIGINT, signal.SIGTERM):
         signal.signal(sig, lambda *_: cancel.set())
     try:
-        tracks = render(score.read_text(args.score),
-                        score.read_text(args.setup) if args.setup else "",
-                        args.start, args.cycles, timeout=args.timeout, cancel=cancel)
-        print(json.dumps(dict(start=args.start, cycles=args.cycles, tracks=tracks),
+        scores = None
+        if args.composition:
+            if args.score.name != "01.tidal":
+                raise ValueError("--composition requires 01.tidal")
+            scores = [score.read_text(args.score.with_name(f"{i:02}.tidal")) for i in range(1, 5)]
+        result = arrangement(score.read_text(args.score),
+                             score.read_text(args.setup) if args.setup else "",
+                             args.start, args.cycles, scores=scores, timeout=args.timeout, cancel=cancel)
+        print(json.dumps(result,
                          allow_nan=False, separators=(",", ":")))
     except (ValueError, RuntimeError, OSError) as exc:
         parser.exit(1, f"render error: {exc}\n")

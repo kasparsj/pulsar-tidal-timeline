@@ -361,6 +361,51 @@ spec('Packed offline preload', async () => {
   atom.config.set('tidal-timeline.arrangementStart', 160)
   assert.equal(state().status, 'stale')
   assert.equal((await load()).start, 160)
+  // All composition checks stay offline, after the silent stream disconnects.
+  const compositionCounts = {}
+  for (const [file,start,cycles] of [['01',0,160],['03',0,160],['03',320,160],['04',468,44]]) {
+    const current = await atom.workspace.open(path.join(path.dirname(score),file+'.tidal'))
+    atom.config.set('tidal-timeline.arrangementStart',start)
+    atom.config.set('tidal-timeline.arrangementCycles',cycles)
+    const result = await load()
+    assert.equal(result.start,start)
+    assert.equal(result.cycles,cycles)
+    assert.equal(Object.keys(result.tracks).length,10)
+    const count = Object.values(result.tracks).flat().length
+    compositionCounts[file+'@'+start] = count
+    if(file==='01') {
+      assert.equal(result.tracks.d10.length,128)
+      assert.deepEqual(result.cues.filter(c=>c.action==='once').map(c=>c.cycle),[0,16])
+    } else if(file==='03') {
+      assert.equal(result.tracks.d1.length,598)
+      assert.deepEqual(result.tracks.d1[0].controls.hdfrom,['VF',0])
+    } else {
+      assert.equal(count,76)
+      assert.equal(result.cues.filter(c=>c.action==='stop' && c.cycle===480).length,9)
+      assert.equal(result.cues.filter(c=>c.cycle===512).length,3)
+      await until(()=>element.querySelectorAll('.ta-cue[data-cycle="512"]').length===3,'manual end cues')
+      query('.ta-lane[data-lane=d8]').click()
+      assert.match(current.lineTextForBufferRow(current.getCursorBufferPosition().row),/^d8 \$ slow 4/)
+    }
+    current.destroy()
+  }
+  await atom.workspace.open(score)
+  atom.config.set('tidal-timeline.arrangementStart',0)
+  atom.config.set('tidal-timeline.arrangementCycles',512)
+  assert.ok(dispatch('preload-composition'))
+  await until(()=>state().status!=='loading','composition')
+  assert.equal(state().status,'loaded',String(state().error))
+  const combined = state().result
+  assert.equal(combined.cycles,512)
+  compositionCounts.combined = Object.values(combined.tracks).flat().length
+  const from = e=>e.part[0][0]/e.part[0][1]
+  assert.equal(combined.tracks.d8.filter(e=>from(e)>=468).length,76)
+  assert.ok(combined.tracks.d1.some(e=>from(e)>=468 && from(e)<480))
+  for(const [lane,events] of Object.entries(combined.tracks))
+    assert.ok(events.every(e=>from(e)<(lane==='d8'?512:480)))
+  atom.config.set('tidal-timeline.arrangementStart',160)
+  atom.config.set('tidal-timeline.arrangementCycles',8)
+  await load()
   const helper = path.join(root, 'Work2/TidalCycles/boot/Functions.hs')
   const bytes = fs.readFileSync(helper)
   assert.equal(fs.realpathSync(helper), helper)
@@ -395,5 +440,5 @@ spec('Packed offline preload', async () => {
   assert.equal(main.arrangement,null)
   assert.ok(!element.isConnected)
   assert.ok(!dispatch('preload-arrangement'))
-  fs.writeFileSync(path.join(root,'passed.json'), JSON.stringify({counts,cycles:first.cycles,host:atom.getVersion()})+'\n')
+  fs.writeFileSync(path.join(root,'passed.json'), JSON.stringify({counts,compositionCounts,cycles:first.cycles,host:atom.getVersion()})+'\n')
 }, process.env.P5_MODE ? 420000 : 240000)

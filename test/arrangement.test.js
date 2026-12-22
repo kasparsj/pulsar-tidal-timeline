@@ -55,3 +55,10 @@ test('numeric lane ordering and sample names preserve explicit rests',()=>{
   const tracks=makeTracks({start:0,tracks:{d10:[],d2:[event(arc(0,2))],d4:[]}})
   assert.deepEqual(tracks.map(t=>[t.lane,t.samples,t.events.length]),[['d2',['kick'],1],['d4',[],0],['d10',[],0]])
 })
+
+test('manual cue captions identify cycle, action, lane and one-shot sample',()=>{
+  const {cueLabel}=require('../lib/arrangement')
+  assert.equal(cueLabel({cycle:468,action:'replace',lane:'d8'}),'468 · Replace · d8')
+  assert.equal(cueLabel({cycle:512,action:'stop',lane:'d8'}),'512 · Stop · d8')
+  assert.equal(cueLabel({cycle:488,action:'once',events:[event(arc(0,2))]}),'488 · Once · kick')
+})

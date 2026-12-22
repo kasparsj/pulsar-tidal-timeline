@@ -26,6 +26,7 @@ STOCK = set("""
 slow fast cat mask range saw sine cosine tri square rand irand scale choose
 gain hpf pan room size octave lpf s note n start end speed sustain
 shape stut silence struct begin attack release delay delaytime
+every iter rev cut legato
 """.split())
 
 RESERVED = set("""
@@ -35,6 +36,7 @@ instance let module newtype of then type where
 IDENTIFIER = re.compile(r"[a-zA-Z_][a-zA-Z0-9_']*")
 TOKEN = re.compile(r'"[a-zA-Z0-9_ .,:~!*/%?<>\[\]()+@#|-]*"|[0-9]+(?:\.[0-9]+)?|[a-zA-Z_][a-zA-Z0-9_\']*|[()\[\],$#*/+\-]')
 LANE = re.compile(r"d([1-9]|1[0-6])\s+(.+)")
+ONCE = re.compile(r"once\s+(.+)")
 BINDING = re.compile(r"let\s+([a-z][a-zA-Z0-9_']*)\s*=\s*(.+)")
 SECTION = re.compile(r"let\s+sec\s+xs\s*=\s*sections\s+([1-9][0-9]{0,3})\s+xs")
 SKIP = (
@@ -104,19 +106,25 @@ def _helper_commands(home=None):
     for source in (parameters, lights):
         for line in source.splitlines():
             match = re.fullmatch(
-                r'\s*(?:let )?(\w+)\s*=\s*(p[IF] "[a-zA-Z0-9_]+"|\(0x[0-9A-Fa-f]+\)|\([0-9]+\)|[0-9]+)\s*(?:--.*)?',
+                r'\s*(?:let )?(\w+)\s*=\s*(p[IFS] "[a-zA-Z0-9_]+"|\(0x[0-9A-Fa-f]+\)|\([0-9]+\)|[0-9]+)\s*(?:--.*)?',
                 line,
             )
             if match:
                 name, rhs = match.groups()
                 # Only reviewed classes of parameter and color/model constants.
-                if (name not in {"tanh", "slope", "white", "red", "cyan", "amber", "blue"}
+                if (name not in {"tanh", "slope", "white", "red", "cyan", "amber", "blue", "green", "orange", "magenta",
+                                 "synth", "freq", "fade", "engine", "mu", "windchange", "windrq"}
                         and not name.startswith(("hd", "m_", "lo_", "b_", "c_"))):
                     continue
                 if name in names:
                     raise ValueError(f"duplicate helper definition: {name}")
                 commands.append(f"let {name} = {rhs}")
                 names.add(name)
+    stateful = 'hdfromseq a b = pStateList "hdfrom" ("hdfrom" ++ show (a, b)) (map VF (if a <= b then [a..b] else [a,a-1..b]))'
+    if stateful not in lights:
+        raise ValueError("reviewed stateful helper missing")
+    commands.append("let " + stateful)
+    names.add("hdfromseq")
     return commands, names
 
 
@@ -193,6 +201,7 @@ def _statements(source):
     chunks = []
     do_indent = None
     inside_do = False
+    group = 0
     for line in source.splitlines():
         if len(line) > MAX_LINE or "\t" in line:
             raise ValueError("unsupported line length or tab indentation")
@@ -205,7 +214,7 @@ def _statements(source):
             chunks.append(body)
             continue
         if current:
-            yield current[1], " ".join(chunks)
+            yield current[1], " ".join(chunks), current[2]
             current = None
         if indent == 0:
             if inside_do and do_indent is None:
@@ -214,30 +223,31 @@ def _statements(source):
             do_indent = None
             if body == "do":
                 inside_do = True
+                group += 1
                 continue
         elif inside_do:
             if do_indent is None:
                 do_indent = indent
-            if indent != do_indent or not LANE.fullmatch(body):
+            if indent != do_indent or not (LANE.fullmatch(body) or ONCE.fullmatch(body)):
                 raise ValueError(f"unsupported do statement: {body!r}")
         else:
             raise ValueError(f"unexpected indentation: {body!r}")
-        current = (indent, body)
+        current = (indent, body, group if inside_do else 0)
         chunks = [body]
     if current:
-        yield current[1], " ".join(chunks)
+        yield current[1], " ".join(chunks), current[2]
     if inside_do and do_indent is None:
         raise ValueError("empty do block")
 
 
-def compile_score(source: str, setup: str) -> tuple[list[str], dict[str, str]]:
+def compile_program(source, setup):
     """Compile a bounded supported score into pure definitions and track expressions."""
     commands, helpers = _helper_commands()
     allowed = STOCK | helpers
     locals_ = {}
-    lanes = {}
+    entries = []
     for text, is_setup in ((setup, True), (source, False)):
-        for first, statement in _statements(text):
+        for first, statement, group in _statements(text):
             if any(pattern.fullmatch(statement) for pattern in SKIP):
                 continue
             section = SECTION.fullmatch(statement)
@@ -260,12 +270,29 @@ def compile_score(source: str, setup: str) -> tuple[list[str], dict[str, str]]:
             lane = LANE.fullmatch(statement)
             if lane and not is_setup:
                 track, rhs = "d" + lane[1], lane[2]
-                if track in lanes:
-                    raise ValueError(f"multiple assignments to {track}")
                 prefix = rhs.startswith("$")
-                lanes[track] = _expression(rhs[1:] if prefix else rhs, allowed, locals_, single=not prefix)
+                entries.append((track, _expression(rhs[1:] if prefix else rhs, allowed, locals_, single=not prefix), group))
+                continue
+            once = ONCE.fullmatch(statement)
+            if once and not is_setup:
+                rhs = once[1]
+                prefix = rhs.startswith("$")
+                entries.append(("once", _expression(rhs[1:] if prefix else rhs, allowed, locals_, single=not prefix), group))
                 continue
             raise ValueError(f"unsupported statement: {first!r}")
-    if not lanes:
+    if not entries:
         raise ValueError("score contains no lane assignments")
+    return commands, entries
+
+
+def compile_score(source: str, setup: str) -> tuple[list[str], dict[str, str]]:
+    """Compile a flat score without ambiguous untimed statements."""
+    commands, entries = compile_program(source, setup)
+    lanes = {}
+    for key, expression, _ in entries:
+        if key == "once":
+            raise ValueError("once requires an authored cue schedule")
+        if key in lanes:
+            raise ValueError(f"multiple assignments to {key}")
+        lanes[key] = expression
     return commands, lanes
