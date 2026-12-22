@@ -25,6 +25,7 @@ for name, root in [('tidal-timeline', Path.cwd()),
         path = root / file
         if path.resolve() != path or not re.fullmatch(
                 r'package\.json|README\.md|CHANGELOG\.md|LICENSE|NOTICE\.md|clock\.tidal|lib/[\w-]+\.js|'
+                r'arrangement/(?:README\.md|helpers\.json|(?:preload|render|score)\.py)|'
                 r'menus/[\w-]+\.json|styles/[\w-]+\.less|haskell/\w+\.ghci|docs/[\w-]+\.(md|png|hs)', file):
             raise ValueError(file)
         data = path.read_bytes()
