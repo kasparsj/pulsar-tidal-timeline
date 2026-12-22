@@ -52,6 +52,19 @@ test('attachment gates package and language identities',()=>{
   ]) assert.throws(()=>checkEnvironment(bad))
 })
 
+test('attachment accepts only paired standard and Groove modifiers',()=>{
+  const regular='  -XOverloadedStrings'
+  const grooveRegular='  -XNoMonomorphismRestriction\n'+regular+'\n  -XPatternSynonyms'
+  const regularOnly=valid.replace(regular,grooveRegular)
+  const withInteractive=output=>output.replace('import Prelude','  -XPatternSynonyms\nimport Prelude')
+  const groove=withInteractive(regularOnly)
+  checkEnvironment(groove)
+  for(const bad of [regularOnly,withInteractive(valid),groove.replace('  -XNoMonomorphismRestriction\n','')])
+    assert.throws(()=>checkEnvironment(bad),/Unsupported GHCi language modifiers/)
+  for(const bad of [groove.replace(regular,regular+'\n  -XGADTs'),groove.replace('import Prelude','  -XGADTs\nimport Prelude')])
+    assert.throws(()=>checkEnvironment(bad),/Unsupported GHCi language modifiers.*-XGADTs/)
+})
+
 async function fixture(t,body) {
   const parent=fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(),'timeline-attachment-')))
   const child=spawn('ghci',['-ignore-dot-ghci'],{cwd:parent})
@@ -86,6 +99,18 @@ async function fixture(t,body) {
     fs.rmSync(parent,{recursive:true,force:true})
   }
 }
+test('Groove modifiers allow the injected stream witness',async t=>{
+  await fixture(t,async({run,logs})=>{
+    await run([':set -XPatternSynonyms -XNoMonomorphismRestriction -XFlexibleContexts',
+      'tidal <- startStream (defaultConfig {cCtrlListen=False,cEnableLink=False,cVerbose=False}) []'])
+    const launch=await attach(current())
+    const session=await selection(launch)
+    const out=await run(['proof <- tidalStreamWitnessV1 tidal','saved <- putStrLn ("GROOVE_WITNESS " ++ proof)','stopped <- timelineStop'])
+    assert.ok(out.includes('GROOVE_WITNESS '+session),logs())
+    assert.equal(launch.stderrObserved,false,logs())
+  })
+})
+
 test('attachment preserves an interpreted module and its implicit Prelude',async t=>{
   await fixture(t,async({run,parent,logs})=>{
     fs.writeFileSync(path.join(parent,'Score.hs'),'module Score where\nscore = 42 :: Int\n')
