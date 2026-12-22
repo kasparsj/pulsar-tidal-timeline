@@ -28,6 +28,9 @@ cp "$PRELOAD_SCORE" "$setup" "$profile/score/"
 export PRELOAD_SCORE="$profile/score/02.tidal"
 echo "$score_hash  $PRELOAD_SCORE" | shasum -a 256 -c -
 if [[ "${1:-}" != "--review" ]]; then
+    tidal="$HOME/.pulsar/packages/tidalcycles"
+    node -e 'if (require(process.argv[1]).version !== "4.3.0") process.exit(1)' "$tidal/package.json"
+    cp -R "$tidal" "$profile/.pulsar/packages/tidalcycles"
     cp "$HOME/.ghc/aarch64-darwin-9.6.7/environments/default" "$profile/live.env"
     clock="$HOME/.pulsar/packages/pulsar-tidal-clock"
     cp "$clock/clock.tidal" "$clock/lib/"{bridge,position,transport}.js "$profile/"

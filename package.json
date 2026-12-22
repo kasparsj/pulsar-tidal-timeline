@@ -31,6 +31,7 @@
     "lib/association.js",
     "haskell/Timeline.ghci",
     "lib/preload.js",
+    "lib/submissions.js",
     "lib/arrangement.js",
     "lib/arrangement-clock.js",
     "arrangement/preload.py",

@@ -5,8 +5,8 @@ const {spawn} = require('child_process')
 const {randomBytes} = require('crypto')
 const {delay} = require('./panel')
 
-// Real silent GHCi, Clock IPC and transport. Only the package registry and
-// owner lifecycle are fixtures. No normal package activation or artist boot.
+// Real TidalCycles package and Eval commands, silent GHCi, Clock IPC and
+// transport. Only the Clock registry/owner and interpreter transport are fixtures.
 module.exports = async function silentClock(root,main,check) {
   const {Bridge} = require(path.join(root,'bridge'))
   const {position} = require(path.join(root,'position'))
@@ -22,11 +22,20 @@ module.exports = async function silentClock(root,main,check) {
   child.stderr.on('data',b=>{err+=b})
   child.stdin.on('error',e=>{err+=e.message})
   const closed = new Promise(resolve=>child.once('close',resolve))
-  const ghci = {process:child,writeLine:line=>child.stdin.write(line+'\n')}
+  const writes = []
+  const ghci = {process:child,writeLine:line=>{
+    writes.push(line)
+    return child.stdin.write(line+'\n')
+  }}
   const owner = {session:ghci,token,bridge:new Bridge(dir,token),span:160}
   owner.transport = transport(owner,()=>owner.session)
   const original = atom.packages.getActivePackage
-  const packages = {tidalcycles:{mainModule:{repl:{ghci}}},'pulsar-tidal-clock':{mainModule:owner}}
+  const tidal = original.call(atom.packages,'tidalcycles').mainModule
+  assert.ok(tidal.repl)
+  assert.equal(tidal.repl.ghci,null)
+  tidal.repl.ghci = ghci
+  tidal.status.reset()
+  const packages = {'pulsar-tidal-clock':{mainModule:owner}}
   const sample = () => {
     owner.snapshot = owner.bridge.read()
     const s = owner.snapshot
@@ -56,26 +65,29 @@ module.exports = async function silentClock(root,main,check) {
     await wait(()=>current()?.cycle>=0)
     const start = current().cycle
     await wait(()=>current()?.cycle>start+0.25)
-    await check(async ()=>{
-      ghci.writeLine(':{\ndo\n  d2 $ pulseShake # pan "0.4 0.6"\n  putStrLn "PAN_RETURNED"\n:}')
-      await wait(()=>out.includes('PAN_RETURNED'))
-      assert.doesNotMatch(err,/error:|exception/i)
-      ghci.writeLine('d2 notDefinedPhaseFour\n:{\ndo\n  d2 pulseShake\n  putStrLn "FIRST_WRITER_RETURNED"\n  fail "partial-phase-four"\n:}')
-      await wait(()=>out.includes('FIRST_WRITER_RETURNED') && err.includes('partial-phase-four') && err.includes('notDefinedPhaseFour'))
-      ghci.writeLine('streamSetCycle tidal 48')
-      await wait(()=>current()?.cycle>=48)
-      const head = main.arrangement.playhead
-      const fraction = ()=>parseFloat(head.style.left)/main.arrangement.contentWidth
-      await wait(()=>!head.hidden && fraction()>=0.3 && fraction()<0.34)
-      ghci.writeLine('streamResetCycles tidal')
-      await wait(()=>current()!=null && current().cycle<5)
-      await wait(()=>!head.hidden && fraction()<0.04)
+    await check({
+      takeWrites: () => writes.splice(0),
+      errorSeen: fragment => wait(()=>err.includes(fragment)),
+      verifySend: async () => {
+        ghci.writeLine('putStrLn "COMMANDS_RETURNED"')
+        await wait(()=>out.includes('COMMANDS_RETURNED'))
+      },
+      noInterpreterErrors: () => assert.doesNotMatch(err,/error:|exception/i)
     })
+    ghci.writeLine('streamSetCycle tidal 48')
+    await wait(()=>current()?.cycle>=48)
+    const head = main.arrangement.playhead
+    const fraction = ()=>parseFloat(head.style.left)/main.arrangement.contentWidth
+    await wait(()=>!head.hidden && fraction()>=0.3 && fraction()<0.34)
+    ghci.writeLine('streamResetCycles tidal')
+    await wait(()=>current()!=null && current().cycle<5)
+    await wait(()=>!head.hidden && fraction()<0.04)
   } finally {
     clearInterval(timer)
     owner.transport.dispose()
     subscription?.dispose()
     atom.packages.getActivePackage = original
+    tidal.repl.ghci = null
     if(child.exitCode===null)child.kill('SIGKILL')
     await closed
   }
