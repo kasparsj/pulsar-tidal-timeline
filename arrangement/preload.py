@@ -12,15 +12,15 @@ import render
 def main():
     cancel = threading.Event()
     signal.signal(signal.SIGTERM, lambda *_: cancel.set())
-    # Two bounded UTF-8 inputs, at most six JSON bytes per source byte.
-    limit = 12 * render.score.MAX_SOURCE_BYTES + 1024
+    # At most six bounded UTF-8 inputs, six JSON bytes per source byte.
+    limit = 36 * render.score.MAX_SOURCE_BYTES + 1024
     raw = sys.stdin.buffer.read(limit + 1)
     if len(raw) > limit:
         raise ValueError("oversized preload request")
     data = json.loads(raw.decode("utf-8"))
     start, cycles = data["start"], data["cycles"]
-    tracks = render.render(data["source"], data["setup"], start, cycles, cancel=cancel)
-    result = dict(start=start, cycles=cycles, tracks=tracks)
+    result = render.arrangement(data["source"], data["setup"], start, cycles,
+                                scores=data.get("scores"), cancel=cancel)
     print(json.dumps(result, allow_nan=False, separators=(",", ":")))
 
 
