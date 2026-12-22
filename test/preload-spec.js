@@ -35,6 +35,10 @@ spec('Packed offline preload', async () => {
   blank.destroy()
   assert.equal(tidalPkg.mainModule.oscServers.length,0)
   atom.workspace.getBottomDock().hide()
+  if (process.env.P5_MODE === 'baseline') {
+    await atom.workspace.open(path.join(path.dirname(process.env.PRELOAD_SCORE), '00-setup.tidal'))
+    return require('./phase5')(root,null,await atom.workspace.open(process.env.PRELOAD_SCORE))
+  }
   const pkg = atom.packages.loadPackage(packed)
   await atom.packages.activatePackage(pkg.name)
   const main = pkg.mainModule
@@ -43,6 +47,7 @@ spec('Packed offline preload', async () => {
   const setup = await atom.workspace.open(path.join(path.dirname(score), '00-setup.tidal'))
   const editor = await atom.workspace.open(score)
   assert.equal(editor.getGrammar().scopeName,'source.tidalcycles')
+  if (process.env.P5_MODE === 'active') return require('./phase5')(root,main,editor)
   const original = editor.getText(), definitions = setup.getText()
   const state = () => main.getArrangement()
   const preload = () => assert.ok(dispatch('preload-arrangement'))
@@ -330,7 +335,14 @@ spec('Packed offline preload', async () => {
   })
   await until(()=>query('.ta-playhead').hidden,'Clock disconnect')
   editor.setText(original)
-  await load()
+  await require('./silent-clock')(root,main,async ()=>{
+    await until(()=>!query('.ta-playhead').hidden,'Clock restart rebound')
+  },false,async ()=>{
+    assert.equal(main.arrangementClock.read(state().result),null)
+    assert.ok(query('.ta-playhead').hidden)
+    await load()
+  })
+  await until(()=>query('.ta-playhead').hidden,'Clock restart disconnect')
   setup.setText(definitions + '\nunsupportedSetup\n')
   assert.equal(state().status, 'stale')
   preload()
@@ -384,4 +396,4 @@ spec('Packed offline preload', async () => {
   assert.ok(!element.isConnected)
   assert.ok(!dispatch('preload-arrangement'))
   fs.writeFileSync(path.join(root,'passed.json'), JSON.stringify({counts,cycles:first.cycles,host:atom.getVersion()})+'\n')
-}, 240000)
+}, process.env.P5_MODE ? 420000 : 240000)

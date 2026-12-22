@@ -1,0 +1,46 @@
+-- Substitute this fragment for startStream in the private no-target BootTidal.hs.
+-- Mirrors Sound.Tidal.Stream.Main.startStream 1.10.3's MVars and Clock callback.
+import qualified Data.Map as P5Map
+import qualified Sound.Tidal.Clock as P5Clock
+import qualified Sound.Tidal.Link as P5Link
+import qualified Sound.Tidal.Stream.Process as P5Process
+import qualified Control.Concurrent as P5Concurrent
+import qualified Data.IORef as P5Ref
+import qualified System.IO as P5IO
+import qualified Data.Time.Clock.POSIX as P5Time
+import qualified Control.Monad as P5Monad
+let p5Config = defaultConfig {cCtrlListen=False,cEnableLink=False,cVerbose=False}
+p5State <- P5Concurrent.newMVar (P5Map.empty :: ValueMap)
+p5Play <- P5Concurrent.newMVar (P5Map.empty :: PlayMap)
+p5Global <- P5Concurrent.newMVar (id :: ControlPattern -> ControlPattern)
+p5Mode <- P5Ref.newIORef (0 :: Int)
+p5File <- P5IO.openFile "frames.csv" P5IO.WriteMode
+P5IO.hSetBuffering p5File P5IO.LineBuffering
+P5IO.hPutStrLn p5File "arc_start,arc_end,deadline_us,done_us,bpm,epoch_ms"
+:{
+let p5Tick arc@(a,b) nudge conf ref sessions@(ss,_) = do
+      mode <- P5Ref.readIORef p5Mode
+      let record = mode == 2 || (mode == 1 && a == 0)
+      P5Monad.when record (P5Ref.writeIORef p5Mode 2)
+      deadline <- P5Clock.cyclesToTime conf ss a
+      bpm <- P5Clock.getTempo ss
+      P5Process.doTick p5State p5Play p5Global [] arc nudge conf ref sessions
+      done <- P5Link.clock (P5Clock.rAbletonLink ref)
+      epoch <- P5Time.getPOSIXTime
+      P5Monad.when record $ P5IO.hPutStrLn p5File (show (fromRational a :: Double) ++ "," ++ show (fromRational b :: Double) ++ "," ++ show deadline ++ "," ++ show done ++ "," ++ show (fromRational bpm :: Double) ++ "," ++ show (round (epoch * 1000) :: Integer))
+:}
+p5Clock <- P5Clock.clocked (toClockConfig p5Config) p5Tick
+let tidal = Stream {sConfig=p5Config,sStateMV=p5State,sClockRef=p5Clock,sListen=Nothing,sPMapMV=p5Play,sGlobalFMV=p5Global,sCxs=[]}
+P5Clock.setBPM p5Clock 128
+:{
+let p5Start :: IO ()
+    p5Start = do
+      bpm <- P5Clock.getBPM p5Clock
+      mode <- P5Ref.readIORef p5Mode
+      if abs (fromRational bpm - (128 :: Double)) > 1e-6 || mode /= 0
+        then fail "P5_START_INVALID"
+        else do
+          P5Ref.writeIORef p5Mode 1
+          P5Clock.setClock p5Clock 0
+          putStrLn "P5_STARTED"
+:}

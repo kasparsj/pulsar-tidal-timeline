@@ -1,18 +1,19 @@
 'use strict'
 const assert = require('assert').strict
 const path = require('path')
+const fs = require('fs')
 const {spawn} = require('child_process')
 const {randomBytes} = require('crypto')
 const {delay} = require('./panel')
 
 // Real TidalCycles package and Eval commands, silent GHCi, Clock IPC and
 // transport. Only the Clock registry/owner and interpreter transport are fixtures.
-module.exports = async function silentClock(root,main,check) {
+module.exports = async function silentClock(root,main,check,paired = false, beforeRebind = null) {
   const {Bridge} = require(path.join(root,'bridge'))
   const {position} = require(path.join(root,'position'))
   const transport = require(path.join(root,'transport'))
   const token = randomBytes(16).toString('hex')
-  const dir = path.join(root,'clock-ipc')
+  const dir = path.join(root,'clock-ipc-'+token)
   const child = spawn('ghci',['-ignore-dot-ghci','-v0','-package-env',path.join(root,'live.env')],{
     cwd:root,env:{PATH:process.env.PATH,HOME:root,TMPDIR:path.join(root,'tmp'),
       LANG:'en_US.UTF-8',TIDAL_PULSAR_CLOCK_DIR:dir}
@@ -55,12 +56,30 @@ module.exports = async function silentClock(root,main,check) {
     atom.packages.getActivePackage = function(name,...args){
       return packages[name] || original.call(this,name,...args)
     }
-    subscription = main.consumeClock(owner.transport.api)
+    if (main) subscription = main.consumeClock(owner.transport.api)
     timer = setInterval(sample,100)
     ghci.writeLine(':script silent.ghci\nlet tidalPulsarToken = "'+token+'"\n:script clock.tidal')
     await wait(()=>out.includes('GROUP_RETURNED') && owner.snapshot?.status==='online')
     assert.doesNotMatch(err,/error:|exception/i)
     assert.equal(owner.snapshot.link,false)
+    if (paired) {
+      ghci.writeLine('p5Start')
+      await wait(()=>out.includes('P5_STARTED') && owner.snapshot?.status==='online' && owner.snapshot.cycle>=0 && owner.snapshot.cycle<1)
+      await check({
+        cycle: () => owner.snapshot?.cycle,
+        takeWrites: () => writes.splice(0),
+        errorSeen: fragment => wait(()=>err.includes(fragment)),
+        errors: () => err,
+        childPid: child.pid,
+        verifySend: async label => {
+          assert.match(label,/^[A-Za-z0-9_]+$/)
+          ghci.writeLine('putStrLn "'+label+'"')
+          await wait(()=>out.includes(label))
+        }
+      })
+      return
+    }
+    if (beforeRebind) await beforeRebind()
     const current = ()=>main.arrangementClock.read(main.getArrangement().result)
     await wait(()=>current()?.cycle>=0)
     const start = current().cycle
@@ -90,5 +109,9 @@ module.exports = async function silentClock(root,main,check) {
     tidal.repl.ghci = null
     if(child.exitCode===null)child.kill('SIGKILL')
     await closed
+    if (paired) {
+      fs.writeFileSync(path.join(process.env.P5_OUT,'ghci.stdout'),out)
+      fs.writeFileSync(path.join(process.env.P5_OUT,'ghci.stderr'),err)
+    }
   }
 }
