@@ -49,6 +49,8 @@ t3 (ProofTidal.s (ProofPrelude.pure "kick_1./-"))
 proofRows "allowed punctuation" ["[\"kick_1./-\",0.0]"]
 t3 (ProofTidal.s (ProofPrelude.pure "café"))
 proofRows "non-ASCII is unknown" ["\"cycles\":[null"]
+t3 (ProofTidal.s (ProofPrelude.pure "valid"))
+proofRows "valid frame between rejections" ["[\"valid\",0.0]"]
 t3 (ProofTidal.s (ProofPrelude.pure "unsafe!"))
 proofRows "other punctuation is unknown" ["\"cycles\":[null"]
 ProofTidal.streamAll tidal (ProofTidal.fast 2)
