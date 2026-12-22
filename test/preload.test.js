@@ -637,3 +637,17 @@ test('changing the authored title after Eval marks the rendered lanes edited',t=
   assert.equal(f.preload.getArrangement().status,'edited')
   assert.deepEqual(f.preload.getArrangement().edited,['d1','d2'])
 })
+
+test('Clock binding before the first Eval fences a replacement interpreter',t=>{
+  const f=fixture(t)
+  f.repl.ghci=null
+  f.preload.preload()
+  f.workers[0].finish()
+  f.repl.ghci={}
+  f.preload.bindSession(f.repl.ghci)
+  f.repl.ghci={}
+  f.eval('d1 $ s "cp"')
+  assert.equal(f.preload.getArrangement().status,'stale')
+  assert.equal(f.workers.length,1)
+  assert.equal(f.sent.length,1)
+})

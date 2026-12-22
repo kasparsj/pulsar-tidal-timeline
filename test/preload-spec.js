@@ -196,6 +196,7 @@ spec('Packed offline preload', async () => {
   await require('./silent-clock')(root,main,async exercise=>{
     const head = query('.ta-playhead')
     await until(()=>!head.hidden,'live Clock')
+    assert.equal(main.preload.session,tidalPkg.mainModule.repl.ghci)
     const initial = head.style.left
     await until(()=>head.style.left!==initial,'moving playhead')
     const evaluate = (cmd='eval') => {
