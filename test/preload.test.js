@@ -48,6 +48,10 @@ function fixture(t) {
     },
     config:{get:key => settings[key], onDidChange:(key,fn) => subscribe(events,key,fn)}
   }
+  const sent=[]
+  const repl={ghci:{},tidalSendExpression(expression,range){sent.push({expression,range})},
+    eval(expression,range){this.tidalSendExpression(expression,range)}}
+  host.packages={getActivePackage:name=>name==='tidalcycles'?{mainModule:{repl}}:null}
   const preload = new Preload(host,state => notifications.push(state),{
     home:root,pins:{'helper.hs':createHash('sha256').update('fixed helper').digest('hex')},
     launch(command,args) {
@@ -77,7 +81,8 @@ function fixture(t) {
     for (const worker of workers) worker.child.emit('close',1,null)
     fs.rmSync(root,{recursive:true})
   })
-  return {preload,score,setupPath,helperPath,workers,notifications,
+  return {preload,score,setupPath,helperPath,workers,notifications,repl,sent,
+    eval(expression){repl.eval(expression,{start:{row:0,column:0},end:{row:0,column:expression.length}})},
     activate(item) {active=item; events.emit('active')},
     open(file,text) {
       const item=editor(file,text)
@@ -279,4 +284,212 @@ test('an unresponsive supervisor fails the queued request and cannot publish lat
   assert.equal(f.preload.getArrangement().status,'error')
   f.preload.preload()
   assert.equal(f.workers.length,2)
+})
+
+test('ordinary Eval captures exact text, merges independent submissions, and hides obsolete completion', t=>{
+  const f=fixture(t)
+  const source='let shake = s "sh"\ndo\n  d1 $ s "bd"\n  d2 shake\n'
+  f.score.edit(source)
+  f.preload.preload()
+  f.workers[0].finish()
+  const first=f.preload.getArrangement().result
+  f.score.edit(source.replace('d1 $ s "bd"','d1 $ s "unsubmitted"'))
+  f.eval('  d2 $ shake # pan "0.4 0.6"')
+  assert.match(f.workers[1].request().source,/d1 \$ s "bd"/)
+  assert.match(f.workers[1].request().source,/d2 \$ shake # pan "0.4 0.6"/)
+  assert.equal(f.preload.getArrangement().result,first)
+  f.eval('do\n  d1 $ s "kick"\n  d2 $ shake # pan "0.1"')
+  f.eval('d1 $ s "newkick"')
+  f.score.edit(source) // undo while submissions render
+  f.workers[1].finish()
+  assert.equal(f.preload.getArrangement().result,first)
+  assert.match(f.workers[2].request().source,/d2 \$ shake # pan "0.1"/)
+  f.workers[2].finish()
+  assert.equal(f.preload.getArrangement().result,first)
+  assert.match(f.workers[3].request().source,/d1 \$ s "newkick"/)
+  assert.match(f.workers[3].request().source,/d2 \$ shake # pan "0.1"/)
+  f.workers[3].finish()
+  assert.notEqual(f.preload.getArrangement().result,first)
+  assert.equal(f.preload.getArrangement().result.tracks.d1,first.tracks.d1)
+  assert.deepEqual(f.preload.getArrangement().edited,['d1','d2'])
+  assert.equal(f.sent.length,3)
+})
+
+test('refresh errors retain result, preserve disjoint pending, and recover with same composition',t=>{
+  const f=fixture(t)
+  f.score.edit('do\n  d1 $ s "bd"\n  d2 $ s "hh"')
+  f.preload.preload()
+  f.workers[0].finish()
+  const first=f.preload.getArrangement().result
+  f.eval('d1 doesNotExist')
+  f.eval('d2 $ s "cp"')
+  f.workers[1].fail('unsupported expression')
+  assert.equal(f.preload.getArrangement().result,first)
+  assert.match(f.preload.getArrangement().error,/unsupported/)
+  f.workers[2].finish()
+  assert.match(f.preload.getArrangement().error,/unsupported/)
+  f.eval('d1 $ s "bd"')
+  assert.equal(f.preload.getArrangement().error,undefined)
+  f.eval('d1 $ s "bd*2"')
+  const latest=f.preload.getArrangement().result
+  f.preload.cancel()
+  f.workers[3].finish()
+  assert.equal(f.preload.getArrangement().result,latest)
+  assert.match(f.preload.getArrangement().error,/cancelled/)
+  f.eval('d1 $ s "bd*3"')
+  f.repl.ghci={}
+  f.workers[4].finish()
+  assert.equal(f.preload.getArrangement().status,'stale')
+})
+
+test('a submitted multiline shared binding changes only submitted composition',t=>{
+  const f=fixture(t)
+  const source='let shake = s "sh"\n  # pan 0.3\ndo\n  d1 $ s "bd"\n  d2 shake'
+  f.score.edit(source)
+  f.preload.preload()
+  f.workers[0].finish()
+  f.score.edit(source.replace('"bd"','"unsubmitted"'))
+  f.eval('let shake = s "sh"\n  # pan 0.8')
+  assert.match(f.workers[1].request().source,/# pan 0.8/)
+  assert.match(f.workers[1].request().source,/d1 \$ s "bd"/)
+  f.workers[1].finish()
+  assert.equal(f.preload.getArrangement().status,'edited')
+})
+
+test('cancel after an unpublished completion keeps the displayed model and ignores stale worker',t=>{
+  const f=fixture(t)
+  const source='do\n  d1 $ s "bd"\n  d2 $ s "hh"'
+  f.score.edit(source)
+  f.preload.preload()
+  f.workers[0].finish()
+  const first=f.preload.getArrangement().result
+  f.eval('d1 $ s "kick"')
+  f.eval('d2 $ s "cp"')
+  f.workers[1].finish()
+  assert.equal(f.preload.getArrangement().result,first)
+  f.preload.cancel()
+  f.workers[2].finish()
+  assert.equal(f.preload.getArrangement().result,first)
+  f.eval('d2 $ s "sn"')
+  assert.match(f.workers[3].request().source,/d1 \$ s "bd"/)
+  f.workers[3].finish()
+})
+
+test('same-buffer explicit preload after interpreter switch replaces stale baseline',t=>{
+  const f=fixture(t)
+  f.preload.preload()
+  f.workers[0].finish()
+  const first=f.preload.getArrangement().result
+  f.repl.ghci={}
+  f.preload.preload()
+  assert.equal(f.preload.getArrangement().status,'loading')
+  f.workers[1].finish()
+  assert.notEqual(f.preload.getArrangement().result,first)
+  f.eval('d1 $ s "cp"')
+  f.workers[2].finish()
+  assert.equal(f.preload.getArrangement().status,'edited')
+})
+
+test('disconnect and reconnect do not use the prior render as a submission baseline',t=>{
+  const f=fixture(t)
+  f.preload.preload()
+  f.workers[0].finish()
+  f.repl.ghci=null
+  assert.equal(f.preload.getArrangement().status,'stale')
+  f.repl.ghci={}
+  f.eval('d1 $ s "cp"')
+  assert.equal(f.workers.length,1)
+  f.preload.preload()
+  f.workers[1].finish()
+  f.eval('d1 $ s "sn"')
+  f.workers[2].finish()
+  assert.equal(f.preload.getArrangement().status,'edited')
+})
+
+test('busy submissions use chronological shared definitions and preserve a valid lane before an invalid revision',t=>{
+  const f=fixture(t)
+  f.score.edit('do\n  d1 $ s "bd"\n  d2 $ s "hh"')
+  f.preload.preload()
+  f.workers[0].finish()
+  const first=f.preload.getArrangement().result
+  f.eval('d2 $ s "cp"')
+  f.eval('let beat = s "bd"')
+  f.eval('d1 beat')
+  f.eval('let beat = s "sn"')
+  f.eval('d2 $ s "sh"')
+  f.eval('d2 doesNotExist')
+  f.workers[1].finish()
+  assert.match(f.workers[2].request().source,/let beat = s "bd"/)
+  f.workers[2].finish()
+  assert.match(f.workers[3].request().source,/d1 beat/)
+  assert.match(f.workers[3].request().source,/let beat = s "bd"/)
+  f.workers[3].finish()
+  assert.match(f.workers[4].request().source,/let beat = s "sn"/)
+  f.workers[4].finish()
+  assert.match(f.workers[5].request().source,/d2 \$ s "sh"/)
+  f.workers[5].finish()
+  assert.equal(f.preload.getArrangement().result,first)
+  f.workers[6].fail('invalid d2')
+  assert.match(f.preload.getArrangement().error,/invalid d2/)
+  assert.match(f.preload.rendered.snapshot.request.source,/d2 \$ s "sh"/)
+})
+
+test('queued Eval after cancel remains cancellable before the first worker drains',t=>{
+  const f=fixture(t)
+  f.preload.preload()
+  f.workers[0].finish()
+  const first=f.preload.getArrangement().result
+  f.eval('d1 $ s "first"')
+  f.preload.cancel()
+  f.eval('d1 $ s "second"')
+  assert.equal(f.preload.getArrangement().refreshing,true)
+  f.preload.cancel()
+  f.workers[1].finish()
+  assert.equal(f.workers.length,2)
+  assert.equal(f.preload.getArrangement().result,first)
+  assert.match(f.preload.getArrangement().error,/cancelled/)
+})
+
+test('folded lane assignments, rejected duplicate statements, and dependent binding order',t=>{
+  const {changesFor,merge,editedAfterSubmission}=require('../lib/submissions')
+  assert.deepEqual([...changesFor('d1\n  $ s "sn"')],[['d1','d1\n  $ s "sn"']])
+  assert.throws(()=>changesFor('do\n  d1 bad\n  d1 $ s "sn"'),/Duplicate/)
+  const baseline='let riff = s "bd"\nd1 riff'
+  const updated=merge(baseline,changesFor('let tone = s "sn"\nlet riff = tone'))
+  assert.match(updated,/let tone = s "sn"\nlet riff = tone/)
+  const separate=merge(merge(baseline,changesFor('let tone = s "sn"')),changesFor('let riff = tone'))
+  assert.match(separate,/let tone = s "sn"\nlet riff = tone/)
+  assert.deepEqual(editedAfterSubmission(updated,'let riff = tone\nlet tone = s "sn"\nd1 riff',['d1']),['d1'])
+  assert.deepEqual(editedAfterSubmission(baseline,baseline+'\nsetcps nonsense',['d1']),['d1'])
+})
+
+test('observer failures remain visible and do not interrupt ordinary Eval',t=>{
+  const f=fixture(t)
+  f.preload.preload()
+  f.workers[0].finish()
+  const first=f.preload.getArrangement().result
+  const getText=f.score.getText
+  f.score.getText=()=>{throw Error('capture failed')}
+  assert.doesNotThrow(()=>f.eval('d1 $ s "sn"'))
+  assert.equal(f.sent.length,1)
+  assert.match(f.preload.state.error,/capture failed/)
+  f.score.getText=getText
+  assert.equal(f.preload.getArrangement().result,first)
+})
+
+test('folded top-level submission replaces a lane in the initial do block',()=>{
+  const {changesFor,merge}=require('../lib/submissions')
+  assert.equal(merge('do\n  d1 $ s "bd"\n  d2 $ s "hh"',changesFor('d1\n  $ s "sn"')),
+    'do\n  d1 $ s "sn"\n  d2 $ s "hh"')
+})
+
+test('identical evaluation drains without a pending refresh or unnecessary worker',t=>{
+  const f=fixture(t)
+  f.preload.preload()
+  f.workers[0].finish()
+  const result=f.preload.getArrangement().result
+  f.eval('d1 $ s "bd"')
+  assert.equal(f.preload.getArrangement().refreshing,false)
+  assert.equal(f.preload.getArrangement().result,result)
+  assert.equal(f.workers.length,1)
 })

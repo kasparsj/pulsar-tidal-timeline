@@ -19,6 +19,26 @@ spec('Packed offline preload', async () => {
   assert.equal(process.env.HOME, root)
   const packed = path.join(root, 'package')
   assert.ok(fs.existsSync(path.join(packed,'docs/live-coding.md')))
+  const tidalPkg = atom.packages.loadPackage(path.join(root,'.pulsar/packages/tidalcycles'))
+  assert.equal(tidalPkg.metadata.version,'4.3.0')
+  for (const [key,value] of Object.entries({
+    'interpreter':'default','superDirt.autostart':false,'eventHighlighting.enable':false,
+    'oscEval.enable':false,'autocomplete':false,'soundBrowser.folders':[]
+  })) atom.config.set('tidalcycles.'+key,value)
+  // The package intentionally defers activation until a normal command.
+  // Use a non-Tidal buffer, where Eval returns before any boot or send.
+  const activation = atom.packages.activatePackage(tidalPkg.name)
+  const blank = await atom.workspace.open()
+  assert.notEqual(blank.getGrammar().scopeName,'source.tidalcycles')
+  atom.commands.dispatch(atom.views.getView(blank),'tidalcycles:eval')
+  await activation
+  blank.destroy()
+  assert.equal(tidalPkg.mainModule.oscServers.length,0)
+  atom.workspace.getBottomDock().hide()
+  if (process.env.P5_MODE === 'baseline') {
+    await atom.workspace.open(path.join(path.dirname(process.env.PRELOAD_SCORE), '00-setup.tidal'))
+    return require('./phase5')(root,null,await atom.workspace.open(process.env.PRELOAD_SCORE))
+  }
   const pkg = atom.packages.loadPackage(packed)
   await atom.packages.activatePackage(pkg.name)
   const main = pkg.mainModule
@@ -26,6 +46,8 @@ spec('Packed offline preload', async () => {
   const score = process.env.PRELOAD_SCORE
   const setup = await atom.workspace.open(path.join(path.dirname(score), '00-setup.tidal'))
   const editor = await atom.workspace.open(score)
+  assert.equal(editor.getGrammar().scopeName,'source.tidalcycles')
+  if (process.env.P5_MODE === 'active') return require('./phase5')(root,main,editor)
   const original = editor.getText(), definitions = setup.getText()
   const state = () => main.getArrangement()
   const preload = () => assert.ok(dispatch('preload-arrangement'))
@@ -176,32 +198,151 @@ spec('Packed offline preload', async () => {
     await until(()=>!head.hidden,'live Clock')
     const initial = head.style.left
     await until(()=>head.style.left!==initial,'moving playhead')
-    editor.setText(original.replace('  d2 pulseShake\n','  d2 $ pulseShake # pan "0.4 0.6"\n'))
+    const evaluate = (cmd='eval') => {
+      const expected = editor.getSelectedText() || editor.lineTextForBufferRow(editor.getCursorBufferPosition().row)
+      exercise.takeWrites()
+      assert.ok(atom.commands.dispatch(atom.views.getView(editor),'tidalcycles:'+cmd))
+      assert.deepEqual(exercise.takeWrites(),[':{',...expected.split('\n'),':}'])
+    }
+    const select = (from,to) => {
+      const buf = editor.getBuffer()
+      editor.setSelectedBufferRange([buf.positionForCharacterIndex(from),buf.positionForCharacterIndex(to)])
+    }
+    const selectText = text => {
+      const from = editor.getText().indexOf(text)
+      assert.ok(from>=0,'Missing evaluation text')
+      select(from,from+text.length)
+    }
+    const replace = (before,after) => {
+      assert.ok(editor.getText().includes(before))
+      editor.setText(editor.getText().replace(before,after))
+    }
+    const refresh = async previous => {
+      await until(()=>!state().refreshing && (state().error || state().result!==previous),'automatic refresh')
+      assert.ok(!state().error,state().error)
+      assert.equal(state().result.cycles,160)
+      assert.equal(Object.keys(state().result.tracks).length,10)
+      assert.match(element.textContent,/playback unverified/i)
+      return state().result
+    }
+    const sameExcept = (before,after,lanes) => {
+      for (const lane of Object.keys(before.tracks))
+        if(!lanes.includes(lane))assert.deepEqual(after.tracks[lane],before.tracks[lane],lane)
+    }
+    const values = (result,lane,param) =>
+      [...new Set(result.tracks[lane].map(e=>e.controls[param][1]))].sort()
+    const baseD2 = '  d2 pulseShake'
+    const panD2 = '  d2 $ pulseShake # pan "0.4 0.6"'
+    const baseKick = original.slice(original.indexOf('  d1 $'),original.indexOf('    -- # shape'))
+    const kick = '  d1 $ s "bd*2"\n'
+    replace(baseD2,panD2)
+    // An unrelated kick edit is deliberately left unsubmitted.
+    replace(baseKick,kick)
     editor.setCursorBufferPosition([0,0])
     clickHit(d2Hit)
     assert.equal(editor.getCursorBufferPosition().row,0)
     assert.equal(state().status,'edited')
-    assert.deepEqual(state().edited,['d2'])
     assert.equal(state().result,first)
-    assert.equal(laneLabels().length,10)
-    assert.match(element.textContent,/live.*unknown/i)
     await capture('edited')
-    await exercise()
-    assert.equal(state().status,'edited')
-    assert.equal(state().result,first)
-    assert.match(element.textContent,/live.*unknown/i)
+    query('.ta-zoom-in').click()
+    query('.ta-zoom-in').click()
+    query('.ta-expand-tracks').click()
+    scroll.scrollLeft = 250
+    scroll.scrollTop = 90
+    await delay(250)
+    const viewport = [view.zoom,scroll.scrollLeft,scroll.scrollTop]
+    editor.setCursorBufferPosition([sourceRow,5])
+    evaluate()
+    const pan = await refresh(first)
+    assert.deepEqual(values(pan,'d2','pan'),[0.4,0.6])
+    sameExcept(first,pan,['d2'])
+    assert.deepEqual([view.zoom,scroll.scrollLeft,scroll.scrollTop],viewport)
+    assert.ok(!head.hidden)
+    scroll.scrollTop = 0
+    query('.ta-zoom-in').click()
+    await delay(250)
+    const panHit = () => view.hits.find(hit=>hit.lane==='d2' && hit.event?.controls?.pan &&
+      hit.x>=0 && hit.x+hit.w<=canvas().getBoundingClientRect().width &&
+      hit.y>=30 && hit.y+hit.h<=canvas().getBoundingClientRect().height)
+    await until(panHit,'visible d2 pan event')
+    const hit = panHit(), rect = canvas().getBoundingClientRect()
+    canvas().dispatchEvent(new MouseEvent('mousemove',{
+      bubbles:true,clientX:rect.x+hit.x+hit.w/2,clientY:rect.y+hit.y+hit.h/2
+    }))
+    assert.match(query('.ta-detail').textContent,/pan[^0-9]*0\.[46]/i)
+    await capture('auto-pan')
+    // Exact multiline selection within do; use a continuation line.
+    const multilineKick = '  d1 $ s "bd*2"\n    # gain 0.8\n'
+    replace(kick,multilineKick)
+    selectText(multilineKick.trimEnd())
+    evaluate('eval-multi-line')
+    const kicked = await refresh(pan)
+    assert.equal(kicked.tracks.d1.length,320)
+    assert.notDeepEqual(kicked.tracks.d1,first.tracks.d1)
+    sameExcept(pan,kicked,['d1'])
+    assert.deepEqual(state().edited || [],[])
+    await capture('auto-kick')
+    // Select only the shared definition and verify dependent lanes.
+    const shared = editor.getText().slice(editor.getText().indexOf('let pulseShake'),editor.getText().indexOf('\n\nresetCycles'))
+    const changedShared = shared.replace('hpf 3800','hpf 3900')
+    assert.notEqual(changedShared,shared)
+    replace(shared,changedShared)
+    selectText(changedShared)
+    evaluate('eval-multi-line')
+    const sharedResult = await refresh(kicked)
+    assert.deepEqual(values(sharedResult,'d2','hcutoff'),[3900])
+    sameExcept(kicked,sharedResult,['d2'])
+    await capture('auto-shared')
+    // Two pending genuine submissions with overlapping keys. The first
+    // provides two lanes, the second supersedes only d1.
+    const nextPan = panD2.replace('0.4 0.6','0.2 0.8')
+    replace(panD2,nextPan)
+    const groupKick = '  d1 $ s "bd*3"\n'
+    replace(multilineKick,groupKick)
+    const groupStart = editor.getText().indexOf('\ndo\n')+1
+    select(groupStart,editor.getText().indexOf(groupKick)+groupKick.trimEnd().length)
+    evaluate('eval-multi-line')
+    const finalKick = '  d1 $ s "bd*4"\n'
+    replace(groupKick,finalKick)
+    selectText(finalKick.trimEnd())
+    evaluate()
+    const overlapped = await refresh(sharedResult)
+    assert.deepEqual(values(overlapped,'d2','pan'),[0.2,0.8])
+    assert.equal(overlapped.tracks.d1.length,640)
+    sameExcept(sharedResult,overlapped,['d1','d2'])
+    await exercise.verifySend()
+    exercise.noInterpreterErrors()
+    await capture('auto-overlap')
+    // Offline validation rejects unsupported source while retaining the
+    // prior render, then a later ordinary Eval recovers.
+    const badKick = '  d1 notDefinedPhaseFour\n'
+    replace(finalKick,badKick)
+    selectText(badKick.trimEnd())
+    evaluate()
+    await until(()=>!state().refreshing && !!state().error,'render error')
+    assert.equal(state().result,overlapped)
+    assert.match(element.textContent,/failed|error|unsupported|unknown/i)
+    await exercise.errorSeen('notDefinedPhaseFour')
+    await capture('auto-error')
+    const recoveredKick = '  d1 $ s "bd"\n'
+    replace(badKick,recoveredKick)
+    selectText(recoveredKick.trimEnd())
+    evaluate()
+    const recovered = await refresh(overlapped)
+    assert.equal(recovered.tracks.d1.length,160)
+    sameExcept(overlapped,recovered,['d1'])
+    await capture('auto-recovery')
   })
   await until(()=>query('.ta-playhead').hidden,'Clock disconnect')
-  const panText = editor.getText()
-  editor.setText(panText.replace('hpf 3800','hpf 3900'))
-  assert.equal(state().edited.length,10)
-  await capture('shared')
-  editor.setText(panText)
-  const edited = await load()
-  assert.deepEqual([...new Set(edited.tracks.d2.map(e => e.controls.pan[1]))].sort(), [0.4,0.6])
-  for(const lane of Object.keys(first.tracks))
-    if(lane!=='d2')assert.deepEqual(edited.tracks[lane],first.tracks[lane])
-  await capture('rendered')
+  editor.setText(original)
+  await require('./silent-clock')(root,main,async ()=>{
+    await until(()=>!query('.ta-playhead').hidden,'Clock restart rebound')
+  },false,async ()=>{
+    assert.equal(main.arrangementClock.read(state().result),null)
+    assert.ok(query('.ta-playhead').hidden)
+    await load()
+  })
+  await until(()=>query('.ta-playhead').hidden,'Clock restart disconnect')
   setup.setText(definitions + '\nunsupportedSetup\n')
   assert.equal(state().status, 'stale')
   preload()
@@ -255,4 +396,4 @@ spec('Packed offline preload', async () => {
   assert.ok(!element.isConnected)
   assert.ok(!dispatch('preload-arrangement'))
   fs.writeFileSync(path.join(root,'passed.json'), JSON.stringify({counts,cycles:first.cycles,host:atom.getVersion()})+'\n')
-}, 120000)
+}, process.env.P5_MODE ? 420000 : 240000)
