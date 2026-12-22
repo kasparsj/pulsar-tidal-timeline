@@ -23,7 +23,7 @@ HELPERS = {
 # Pure stock operations. In particular 'start' is the installed Tidal
 # function, whose behavior is retained by leaving the name unmodified.
 STOCK = set("""
-slow fast cat mask range saw sine cosine tri square rand irand
+slow fast cat mask range saw sine cosine tri square rand irand scale choose
 gain hpf pan room size octave lpf s note n start end speed sustain
 shape stut silence struct begin attack release delay delaytime
 """.split())

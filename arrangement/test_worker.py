@@ -10,6 +10,19 @@ import render
 
 
 class WorkerTests(unittest.TestCase):
+    def test_scale_and_choose_in_note_and_octave_controls(self):
+        source = (
+            'd8 $ s "juno*5" # note (scale "minPent" (irand 5)) # octave (choose [4,5,6])\n'
+            'd9 $ s "juno*5" # note (scale "minPent" "0 1 2 3 4")'
+        )
+        tracks = render.render(source, "", 468, 1)
+        notes = [0, 3, 5, 7, 10]
+        self.assertEqual([e["controls"]["note"][1] for e in tracks["d9"]], notes)
+        self.assertEqual(len(tracks["d8"]), 5)
+        for event in tracks["d8"]:
+            self.assertIn(event["controls"]["note"][1], notes)
+            self.assertIn(event["controls"]["octave"][1], (4, 5, 6))
+
     def assert_stopped(self, failure, **kwargs):
         launched = []
         popen = subprocess.Popen
