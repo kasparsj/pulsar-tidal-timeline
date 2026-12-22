@@ -76,7 +76,7 @@ checks = do
   tl <- (tlInternalInitialize tidal) >>= separate
   let st = tlInternalStream tl
       mv = sPMapMV st
-      known dir = rows dir "\"sections\":[[\"bd!8\",8]]"
+      known dir = rows dir "\"cycles\":[[[\"bd\",0.0]]"
       empty dir = rows dir "\"tracks\":[]"
       install = tlInternalInstall tl 1 "<bd!8>"
       demand = readMVar mv >>= E.evaluate . M.size
@@ -149,9 +149,9 @@ checks = do
     threadDelay 30000
     settled <- tlInternalPubStats p
     check "both workers retired" (show stopped == show settled)
-  -- A dense 12 x 256-section fixture exercises the bounded encoder. These
+  -- A dense 12-lane fixture with 16 long sample names per cycle exercises the bounded encoder. These
   -- signatures query only deliberately constructed detached test patterns.
-  let dense = fromString ("<" ++ unwords (replicate 256 "bd") ++ ">")
+  let dense = s (fromString (replicate 48 'b' ++ "*16"))
       signature m = M.map (\v -> (psMute v, psSolo v, sig (psPattern v), map sig (psHistory v))) m
       sig pat = [(whole e, part e, value e, context e) | e <- queryArc pat (Arc 0 2)]
   _ <- swapMVar mv M.empty
@@ -305,7 +305,7 @@ benchmark :: IO ()
 benchmark = do
   root <- canonicalizePath =<< getCurrentDirectory
   tl <- (tlInternalInitialize tidal) >>= separate
-  let dense = fromString ("<" ++ unwords (replicate 256 "bd") ++ ">")
+  let dense = s (fromString (replicate 48 'b' ++ "*16"))
   forM_ [1..12] (\i -> tlInternalInstall tl i dense)
   _ <- readMVar (sPMapMV (tlInternalStream tl)) >>= E.evaluate . M.size
   p <- tlInternalPubNew tl root
